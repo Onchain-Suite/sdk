@@ -1,0 +1,147 @@
+# @onchainsuite/mcp
+
+An [MCP](https://modelcontextprotocol.io) server (stdio) for the OnchainSuite
+transactional Email API. An agent can send email and one-time codes, read the
+email log, and write, preview and publish templates. It is a thin layer over
+[`@onchainsuite/sdk/server`](../../README.md#transactional-email-server).
+
+Node 18.17+.
+
+## The key
+
+The server reads its key from **`ONCHAINSUITE_API_KEY`** and nothing else.
+
+- **Start with `sk_test_…`.** Every check runs and the email is logged, but
+  nothing is delivered. The send tools tell the model which kind of key they
+  hold.
+- **For real use, give the agent a `send_only` key.** It can send, and read
+  and cancel the emails it sent itself, and every other API in the product
+  refuses it. It can read and preview templates but not create, edit or
+  publish them. Only give an agent a `read_write` key if it is meant to manage
+  templates, and only for as long as it needs to.
+- Create keys in the dashboard: **Settings → API keys**.
+
+An agent with a send key is one prompt injection away from mailing strangers.
+A `send_only` test key caps what that can do. With a live key, keep your
+client's confirmation prompt on for the write tools below.
+
+## Install
+
+Each snippet below runs the server with `npx`. Replace `sk_test_…` with your key.
+
+### Claude Code
+
+```bash
+claude mcp add onchainsuite -e ONCHAINSUITE_API_KEY=sk_test_… -- npx -y @onchainsuite/mcp
+```
+
+Or commit it for the whole project in `.mcp.json`, with the key read from each
+developer's environment rather than the file:
+
+```json
+{
+  "mcpServers": {
+    "onchainsuite": {
+      "command": "npx",
+      "args": ["-y", "@onchainsuite/mcp"],
+      "env": { "ONCHAINSUITE_API_KEY": "${ONCHAINSUITE_API_KEY}" }
+    }
+  }
+}
+```
+
+### Claude Desktop
+
+Settings → Developer → Edit Config (`claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "onchainsuite": {
+      "command": "npx",
+      "args": ["-y", "@onchainsuite/mcp"],
+      "env": { "ONCHAINSUITE_API_KEY": "sk_test_…" }
+    }
+  }
+}
+```
+
+Restart Claude Desktop after saving.
+
+### Cursor
+
+`~/.cursor/mcp.json` (all projects) or `.cursor/mcp.json` (one project):
+
+```json
+{
+  "mcpServers": {
+    "onchainsuite": {
+      "command": "npx",
+      "args": ["-y", "@onchainsuite/mcp"],
+      "env": { "ONCHAINSUITE_API_KEY": "sk_test_…" }
+    }
+  }
+}
+```
+
+Never commit a file that contains a real key. To point at a staging API, add
+`"ONCHAINSUITE_BASE_URL": "https://<staging-api-host>/api/v1"` to `env`.
+
+## Tools
+
+Writes are labelled three ways: the title starts with `WRITE`, so does the
+description, and the MCP annotations say `readOnlyHint: false`. Tools that send
+mail, cancel mail or change what live mail renders are also
+`destructiveHint: true`, so clients that honour annotations ask before running
+them.
+
+| Tool | Kind | What it does |
+| --- | --- | --- |
+| `send_email` | **WRITE, sends mail** | One email: html/text or a `template`, optional `attachments`, `tags`, `scheduled_at`, `idempotency_key`. |
+| `send_otp` | **WRITE, sends mail** | A one-time code in the layout Gmail recognises. One recipient; `expires_in_minutes` 1–1440; no 4-digit run in `brand`; `link` must not contain the code; `en`/`en-XX` only. |
+| `cancel_email` | **WRITE** | Cancel an email that is still `scheduled`. |
+| `create_template` | **WRITE** | A new template; its content becomes the draft. |
+| `update_template` | **WRITE** | Edit the draft (`null` clears `alias`, `html` or `text`). Live sends are unaffected until publish. |
+| `publish_template` | **WRITE, changes live mail** | Freeze the draft as the next version. An unchanged draft returns the latest version. |
+| `list_emails` | read-only | The log, newest first, with filters. No recipient addresses. |
+| `get_email` | read-only | One email: per-recipient status, events, template, attachment metadata. |
+| `list_templates` | read-only | Templates, with `q` search. |
+| `get_template` | read-only | The draft, or one published `version`. |
+| `validate_template` | read-only | Render the draft (or a `version`) with variables; lists missing and unknown ones and warnings. Sends nothing. |
+
+Attachments are base64 `content` or a public `https://` `path` that the API
+fetches. The server never reads local files, so an injected instruction cannot
+use it to mail out files from the machine it runs on.
+
+An API error comes back as a tool result with `isError: true` and
+`{ "error": { "code", "message", "status", "details", "request_id", "retry_after", "hint"? } }`,
+so the model can see why and correct the call.
+
+## Examples to try
+
+With a test key in place, ask your agent:
+
+- *"Send a test email from hello@acme.xyz to me@acme.xyz saying the deploy finished."*
+- *"Send a sign-in code 482913 for Acme to ada@example.com, valid 10 minutes."*
+- *"Create a template `welcome` with subject 'Welcome, {{ name }}' and a short
+  HTML body, preview it with name=Ada, and show me the result before publishing."*
+- *"Which emails failed today, and why?"*
+
+## Run it directly
+
+```bash
+ONCHAINSUITE_API_KEY=sk_test_… npx -y @onchainsuite/mcp
+```
+
+It speaks MCP over stdin/stdout and logs to stderr only. Without a valid key
+it exits with a message.
+
+Retention settings and template test sends are deliberately not tools: retention
+is a workspace decision for a person (use the CLI or the dashboard), and test
+sends are dashboard-only.
+
+## Not yet
+
+`send_to_wallet` and `check_sending_ready` from the plan: `send_email` already
+accepts one wallet or ENS/SNS name in `to`, and the readiness check waits on a
+`GET /domains` route.

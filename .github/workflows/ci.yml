@@ -1,7 +1,8 @@
 name: CI
 
 # Gate every PR + push to main: nothing merges unless it type-checks, tests, and
-# builds both the ESM and the browser IIFE. This is the "don't ship mistakes" net.
+# builds the ESM, the browser IIFE, and the CLI and MCP packages (packages/*).
+# This is the "don't ship mistakes" net.
 on:
   push:
     branches: [main]
@@ -34,5 +35,15 @@ jobs:
         run: |
           test -f dist/index.js  || { echo "::error::missing dist/index.js";  exit 1; }
           test -f dist/inapp.js  || { echo "::error::missing dist/inapp.js";  exit 1; }
-      - name: Assert the package tarball is publishable
-        run: npm publish --dry-run
+      - name: Assert the CLI and MCP server build and start
+        run: |
+          node packages/cli/dist/cli.js --version
+          node packages/cli/dist/cli.js --help > /dev/null
+          # Without a key the MCP server must refuse to start (exit 1), not hang.
+          if ONCHAINSUITE_API_KEY= node packages/mcp/dist/server.js; then
+            echo "::error::MCP server started without a key"; exit 1
+          fi
+      - name: Assert the package tarballs are publishable
+        run: |
+          npm publish --dry-run
+          npm publish --dry-run --workspaces
