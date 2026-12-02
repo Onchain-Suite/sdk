@@ -13,6 +13,31 @@ export type Recipient = string;
 
 export type Tag = { name: string; value: string };
 
+/**
+ * A file to attach. Give the bytes (`content`, base64) or a public `https://`
+ * URL the API fetches (`path`). At most 10 files and 10 MB in total after
+ * decoding; executables and scripts (`.exe`, `.js`, `.ps1`, …) are refused.
+ * Build one from a file or bytes with {@link attachmentFromFile} /
+ * {@link attachmentFromBytes}.
+ */
+export type Attachment = {
+  filename: string;
+  /** MIME type. Inferred by the API from the filename when omitted. */
+  content_type?: string;
+  /** Set to reference the file inline from the HTML as `cid:<content_id>`. */
+  content_id?: string;
+} & ({ content: string; path?: never } | { path: string; content?: never });
+
+/**
+ * Render a stored template instead of passing `html`/`text`. `id` is the
+ * template's id or alias; `version` defaults to the latest published one.
+ */
+export interface TemplateRef {
+  id: string;
+  version?: number;
+  variables?: Record<string, unknown>;
+}
+
 export interface SendEmailParams {
   /** `address` or `Name <address>`, on a verified domain of your workspace. */
   from: string;
@@ -20,9 +45,17 @@ export interface SendEmailParams {
   cc?: Recipient | Recipient[];
   bcc?: Recipient | Recipient[];
   reply_to?: string | string[];
-  subject: string;
+  /** Required unless `template` is given; with a template it overrides the template's subject. */
+  subject?: string;
   html?: string;
   text?: string;
+  /** In place of `html`/`text`. */
+  template?: TemplateRef;
+  /** @deprecated Legacy alias of `template.id`; prefer `template`. */
+  template_id?: string;
+  /** @deprecated Legacy alias of `template.variables`; prefer `template`. */
+  variables?: Record<string, unknown>;
+  attachments?: Attachment[];
   headers?: Record<string, string>;
   tags?: Tag[] | Record<string, string>;
   /**
@@ -92,6 +125,13 @@ export interface EmailEvent {
   bounce?: Bounce;
 }
 
+/** Attachment metadata on `GET /emails/:id`. The content is never returned. */
+export interface AttachmentInfo {
+  filename: string;
+  size: number;
+  content_type: string;
+}
+
 export interface Email {
   id: string;
   environment: Environment;
@@ -100,9 +140,16 @@ export interface Email {
   created_at: string;
   status: EmailStatus;
   scheduled_at: string | null;
+  failure_reason?: string | null;
   tags: Tag[];
   recipients: EmailRecipient[];
   events: EmailEvent[];
+  /** Set when the email was rendered from a template. */
+  template_id?: string | null;
+  template_version?: number | null;
+  attachments?: AttachmentInfo[];
+  /** `true` once the body (and attachments) passed the workspace's retention. */
+  body_purged?: boolean;
 }
 
 /** One row of `emails.list()`. The list may omit the per-recipient events. */
@@ -147,4 +194,111 @@ export interface RescheduledEmail {
 export interface CanceledEmail {
   id: string;
   status: "canceled";
+}
+
+// ── One-time codes ──────────────────────────────────────────────────────────
+
+export type OtpPurpose =
+  | "sign_in"
+  | "sign_up"
+  | "verify_email"
+  | "reset_password"
+  | "confirm_action";
+
+/**
+ * `POST /emails/otp`. The API renders a layout shaped for Gmail's "Copy code"
+ * card (code in the subject, once in the body, on its own line, with an
+ * expiry line), unless you pass your own `template`.
+ */
+export interface SendOtpParams {
+  from: string;
+  to: Recipient;
+  /** 4–10 characters, `[A-Za-z0-9]`. Digits are recommended. You generate and verify it. */
+  code: string;
+  /** Your product name, as it should read in the subject. */
+  brand: string;
+  expires_in_minutes: number;
+  purpose: OtpPurpose;
+  /** Optional magic link shown alongside the code. */
+  link?: string;
+  locale?: string;
+  /** Your own template; `code`, `brand`, `expires_at` and `link` are injected. */
+  template?: Omit<TemplateRef, "version"> & { version?: number };
+}
+
+// ── Templates ───────────────────────────────────────────────────────────────
+
+export interface TemplateVariable {
+  name: string;
+  required?: boolean;
+  default?: string | null;
+}
+
+/** The editable content of a template, and of each published version. */
+export interface TemplateContent {
+  subject: string;
+  html?: string | null;
+  text?: string | null;
+  variables?: TemplateVariable[];
+}
+
+export interface CreateTemplateParams extends TemplateContent {
+  name: string;
+  /** `[a-z0-9-_]{1,64}`, unique in the workspace. Usable wherever an id is. */
+  alias?: string;
+}
+
+/** `PATCH` edits the draft only; sends keep using the published version until you publish. */
+export type UpdateTemplateParams = Partial<CreateTemplateParams>;
+
+export interface Template {
+  id: string;
+  name: string;
+  alias?: string | null;
+  draft?: TemplateContent;
+  /** Latest published version number, or `null` before the first publish. */
+  latest_version?: number | null;
+  created_at?: string;
+  updated_at?: string;
+  archived_at?: string | null;
+  [key: string]: unknown;
+}
+
+export interface TemplateVersion extends TemplateContent {
+  version: number;
+  template_id?: string;
+  published_at?: string;
+  [key: string]: unknown;
+}
+
+export interface ListTemplatesParams {
+  limit?: number;
+  cursor?: string;
+  /** Search by name or alias. */
+  q?: string;
+}
+
+export interface Page<T> {
+  data: T[];
+  has_more: boolean;
+  next_cursor: string | null;
+}
+
+export interface ValidateTemplateParams {
+  variables?: Record<string, unknown>;
+  /** Render this published version instead of the draft. */
+  version?: number;
+}
+
+/** A render preview. Nothing is sent. */
+export interface TemplateValidation {
+  subject: string;
+  html: string | null;
+  text: string | null;
+  /** Required variables you did not pass. */
+  missing: string[];
+  /** Variables you passed that the template does not declare. */
+  unknown: string[];
+  /** e.g. an OTP template whose subject lacks the code. */
+  warnings: Array<string | { code?: string; message: string; [key: string]: unknown }>;
 }

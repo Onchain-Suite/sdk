@@ -1,4 +1,5 @@
 import type { HttpClient } from "./http.js";
+import { encodeId, iso, paginate, toPage } from "./paging.js";
 import type {
   CanceledEmail,
   CreatedEmail,
@@ -9,6 +10,7 @@ import type {
   RequestOptions,
   RescheduledEmail,
   SendEmailParams,
+  SendOtpParams,
   UpdateEmailParams,
 } from "./types.js";
 
@@ -70,7 +72,7 @@ export class Emails {
         wallet: params.wallet,
       },
     });
-    return toPage(res);
+    return toPage<EmailSummary>(res);
   }
 
   /**
@@ -82,17 +84,40 @@ export class Emails {
    *
    * Stop early with `break`; no further pages are requested.
    */
-  async *listAll(
+  listAll(
     params: Omit<ListEmailsParams, "cursor"> & { cursor?: string } = {},
   ): AsyncGenerator<EmailSummary, void, undefined> {
-    let cursor = params.cursor;
-    for (;;) {
-      const page = await this.list({ ...params, cursor });
-      for (const email of page.data) yield email;
-      // A cursor that does not advance would loop forever; stop instead.
-      if (!page.has_more || !page.next_cursor || page.next_cursor === cursor) return;
-      cursor = page.next_cursor;
+    return paginate((cursor) => this.list({ ...params, cursor }), params.cursor);
+  }
+
+  /**
+   * `POST /emails/otp`: a one-time code, laid out so Gmail can offer its
+   * "Copy code" card. Pass an `idempotencyKey` (e.g. the login attempt id) so
+   * a retry never mails a second code.
+   */
+  sendOtp(params: SendOtpParams, options: RequestOptions = {}): Promise<CreatedEmail> {
+    if (!params || typeof params !== "object") {
+      throw new TypeError("emails.sendOtp() takes an object");
     }
+    for (const k of ["from", "to", "code", "brand", "purpose"] as const) {
+      if (typeof params[k] !== "string" || !params[k].trim()) {
+        throw new TypeError(`emails.sendOtp(): ${k} is required`);
+      }
+    }
+    if (!/^[A-Za-z0-9]{4,10}$/.test(params.code)) {
+      throw new TypeError("emails.sendOtp(): code must be 4-10 letters or digits");
+    }
+    return this.http.request<CreatedEmail>({
+      method: "POST",
+      path: "/emails/otp",
+      body: params,
+      idempotencyKey: options.idempotencyKey,
+    });
+  }
+
+  /** Alias of {@link update}: the name the HTTP docs and the CLI use. */
+  reschedule(id: string, params: UpdateEmailParams): Promise<RescheduledEmail> {
+    return this.update(id, params);
   }
 
   /** `PATCH /emails/:id`: move a `scheduled` email to a new time. */
@@ -134,31 +159,3 @@ function serializeEmail(p: SendEmailParams, label: string): Record<string, unkno
   return out;
 }
 
-function iso(v: string | Date | undefined): string | undefined {
-  if (v === undefined) return undefined;
-  if (v instanceof Date) {
-    if (Number.isNaN(v.getTime())) throw new TypeError("Invalid Date");
-    return v.toISOString();
-  }
-  return v;
-}
-
-function encodeId(id: string): string {
-  if (typeof id !== "string" || !id.trim()) {
-    throw new TypeError("An email id is required");
-  }
-  return encodeURIComponent(id);
-}
-
-/** Accepts the documented `{ data, has_more, next_cursor }` and a bare array. */
-function toPage(res: unknown): EmailListPage {
-  if (Array.isArray(res)) {
-    return { data: res as EmailSummary[], has_more: false, next_cursor: null };
-  }
-  const r = (res ?? {}) as Partial<EmailListPage>;
-  return {
-    data: Array.isArray(r.data) ? r.data : [],
-    has_more: Boolean(r.has_more),
-    next_cursor: typeof r.next_cursor === "string" && r.next_cursor ? r.next_cursor : null,
-  };
-}
