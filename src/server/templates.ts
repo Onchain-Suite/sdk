@@ -1,12 +1,15 @@
 import type { HttpClient } from "./http.js";
 import { encodeId, paginate, toPage } from "./paging.js";
 import type {
+  ArchivedTemplate,
   CreateTemplateParams,
+  ListTemplateVersionsParams,
   ListTemplatesParams,
   Page,
   Template,
   TemplateValidation,
   TemplateVersion,
+  TemplateVariable,
   UpdateTemplateParams,
   ValidateTemplateParams,
 } from "./types.js";
@@ -35,6 +38,7 @@ export class Templates {
     if (typeof params.subject !== "string") {
       throw new TypeError("templates.create(): subject is required");
     }
+    checkVariables(params.variables, "templates.create()");
     return this.http.request<Template>({
       method: "POST",
       path: "/emails/templates",
@@ -67,6 +71,7 @@ export class Templates {
     if (!params || typeof params !== "object" || Object.keys(params).length === 0) {
       throw new TypeError("templates.update(): nothing to change");
     }
+    checkVariables(params.variables, "templates.update()");
     return this.http.request<Template>({
       method: "PATCH",
       path: this.path(idOrAlias),
@@ -74,21 +79,43 @@ export class Templates {
     });
   }
 
-  /** `POST …/publish`: freezes the draft as the next immutable version and returns it. */
+  /**
+   * `POST …/publish`: freezes the draft as the next immutable version and
+   * returns it. A draft identical to the latest version returns that version
+   * instead of minting a duplicate, which makes publishing safe to repeat:
+   * a 5xx and a `TEMPLATE_PUBLISH_CONFLICT` (two publishes raced) are retried.
+   */
   publish(idOrAlias: string): Promise<TemplateVersion> {
     return this.http.request<TemplateVersion>({
       method: "POST",
       path: `${this.path(idOrAlias)}/publish`,
+      safeToRepeat: true,
+      retryOnCodes: ["TEMPLATE_PUBLISH_CONFLICT"],
     });
   }
 
-  /** `GET …/versions`: published versions, newest first. */
-  async versions(idOrAlias: string): Promise<TemplateVersion[]> {
+  /** `GET …/versions`: one page of published versions, newest first. */
+  async versions(
+    idOrAlias: string,
+    params: ListTemplateVersionsParams = {},
+  ): Promise<Page<TemplateVersion>> {
     const res = await this.http.request<unknown>({
       method: "GET",
       path: `${this.path(idOrAlias)}/versions`,
+      query: {
+        limit: params.limit,
+        cursor: params.cursor === undefined ? undefined : String(params.cursor),
+      },
     });
-    return toPage<TemplateVersion>(res).data;
+    return toPage<TemplateVersion>(res);
+  }
+
+  /** Every published version, newest first, fetching pages as you iterate. */
+  versionsAll(
+    idOrAlias: string,
+    params: Omit<ListTemplateVersionsParams, "cursor"> = {},
+  ): AsyncGenerator<TemplateVersion, void, undefined> {
+    return paginate((cursor) => this.versions(idOrAlias, { ...params, cursor }));
   }
 
   /** `GET …/versions/:n`: one published version. */
@@ -103,7 +130,7 @@ export class Templates {
   }
 
   /**
-   * `POST …/validate`: renders the draft (or `version`) with `variables` and
+   * `POST …/validate`: renders the DRAFT (or `version`) with `variables` and
    * reports `missing`, `unknown` and `warnings`. Sends nothing, so it is safe
    * to call on every keystroke of an editor.
    */
@@ -124,11 +151,27 @@ export class Templates {
    * template fail with `TEMPLATE_NOT_FOUND`; its versions stay readable so
    * emails already sent can still be explained.
    */
-  archive(idOrAlias: string): Promise<unknown> {
-    return this.http.request<unknown>({ method: "DELETE", path: this.path(idOrAlias) });
+  archive(idOrAlias: string): Promise<ArchivedTemplate> {
+    return this.http.request<ArchivedTemplate>({ method: "DELETE", path: this.path(idOrAlias) });
   }
 
   private path(idOrAlias: string): string {
     return `/emails/templates/${encodeId(idOrAlias, "A template id or alias")}`;
+  }
+}
+
+const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+
+/** The API refuses these too; checking here names the variable. */
+function checkVariables(vars: TemplateVariable[] | undefined, where: string): void {
+  if (vars === undefined) return;
+  if (!Array.isArray(vars)) throw new TypeError(`${where}: variables must be an array`);
+  for (const v of vars) {
+    if (!v || typeof v.name !== "string" || !VARIABLE_NAME.test(v.name)) {
+      throw new TypeError(`${where}: variable name ${JSON.stringify(v?.name)} must match [A-Za-z_][A-Za-z0-9_]{0,63}`);
+    }
+    if (v.required && v.default != null) {
+      throw new TypeError(`${where}: variable "${v.name}" cannot be both required and have a default`);
+    }
   }
 }

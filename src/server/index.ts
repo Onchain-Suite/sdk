@@ -7,10 +7,13 @@
  */
 import { Emails } from "./emails.js";
 import { HttpClient, type ServerClientOptions } from "./http.js";
+import { Settings } from "./settings.js";
 import { Templates } from "./templates.js";
 
 export { Emails } from "./emails.js";
 export { Templates } from "./templates.js";
+export { Settings } from "./settings.js";
+export { checkOtp } from "./otp.js";
 export { OnchainSuiteError } from "./error-base.js";
 export type { OnchainSuiteErrorInit } from "./error-base.js";
 export * from "./error-classes.js";
@@ -22,6 +25,9 @@ export {
   BLOCKED_ATTACHMENT_EXTENSIONS,
   MAX_ATTACHMENTS,
   MAX_ATTACHMENT_BYTES,
+  MAX_REQUEST_ATTACHMENT_BYTES,
+  MAX_REQUEST_ATTACHMENT_PATHS,
+  checkRequestAttachments,
 } from "./attachments.js";
 export type { AttachmentOptions } from "./attachments.js";
 export { DEFAULT_BASE_URL } from "./http.js";
@@ -44,6 +50,7 @@ export type * from "./types.js";
 export class OnchainSuiteServer {
   readonly emails: Emails;
   readonly templates: Templates;
+  readonly settings: Settings;
 
   /**
    * @param apiKey a secret key (`sk_live_…` / `sk_test_…`). Defaults to the
@@ -66,6 +73,7 @@ export class OnchainSuiteServer {
     const http = new HttpClient(key, options);
     this.emails = new Emails(http);
     this.templates = new Templates(http);
+    this.settings = new Settings(http);
   }
 }
 

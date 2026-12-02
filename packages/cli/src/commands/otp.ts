@@ -1,8 +1,8 @@
-import { int, parse, required, str, noPositionals } from "../args.js";
+import { int, list, pairs, parse, required, str, noPositionals } from "../args.js";
 import { makeClient } from "../client.js";
 import { UsageError, type Ctx } from "../context.js";
 import { emit } from "../output.js";
-import type { OtpPurpose, SendOtpParams } from "../sdk.js";
+import { checkOtp, type OtpPurpose, type SendOtpParams } from "../sdk.js";
 import { redactForDisplay, variables } from "./inputs.js";
 
 const PURPOSES: OtpPurpose[] = ["sign_in", "sign_up", "verify_email", "reset_password", "confirm_action"];
@@ -18,7 +18,10 @@ export async function otp(ctx: Ctx, sub: string | undefined, argv: string[]): Pr
     purpose: { type: "string" },
     link: { type: "string" },
     locale: { type: "string" },
+    "reply-to": { type: "string", multiple: true },
+    tag: { type: "string", multiple: true },
     template: { type: "string" },
+    "template-version": { type: "string" },
     var: { type: "string", multiple: true },
     vars: { type: "string" },
     "vars-file": { type: "string" },
@@ -30,7 +33,6 @@ export async function otp(ctx: Ctx, sub: string | undefined, argv: string[]): Pr
   const purpose = required(v, "purpose") as OtpPurpose;
   if (!PURPOSES.includes(purpose)) throw new UsageError(`--purpose must be one of ${PURPOSES.join(", ")}`);
   const code = required(v, "code");
-  if (!/^[A-Za-z0-9]{4,10}$/.test(code)) throw new UsageError("--code must be 4-10 letters or digits");
 
   const body: SendOtpParams = {
     from: required(v, "from"),
@@ -42,10 +44,21 @@ export async function otp(ctx: Ctx, sub: string | undefined, argv: string[]): Pr
   };
   if (str(v, "link")) body.link = str(v, "link");
   if (str(v, "locale")) body.locale = str(v, "locale");
+  const replyTo = list(v, "reply-to");
+  if (replyTo.length) body.reply_to = replyTo.length === 1 ? replyTo[0] : replyTo;
+  const tags = list(v, "tag");
+  if (tags.length) body.tags = Object.entries(pairs(tags, "tag")).map(([name, value]) => ({ name, value }));
   const vars = await variables(ctx, v);
   const template = str(v, "template");
-  if (template) body.template = { id: template, ...(vars ? { variables: vars } : {}) };
-  else if (vars) throw new UsageError("--var/--vars need --template");
+  const version = int(v, "template-version");
+  if (template) {
+    body.template = { id: template, ...(version !== undefined ? { version } : {}), ...(vars ? { variables: vars } : {}) };
+  } else if (vars || version !== undefined) {
+    throw new UsageError("--var/--vars/--template-version need --template");
+  }
+  // The API's own rules (one recipient, en locales, 1-1440 minutes, no 4-digit
+  // run in the brand, a link without the code), checked before anything is sent.
+  checkOtp(body);
 
   const json = Boolean(v.json);
   if (v["dry-run"]) {

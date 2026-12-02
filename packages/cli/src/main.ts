@@ -1,6 +1,7 @@
 import { login, logout, whoami } from "./commands/auth.js";
 import { emails } from "./commands/emails.js";
 import { otp } from "./commands/otp.js";
+import { settings } from "./commands/settings.js";
 import { templates } from "./commands/templates.js";
 import { SilentFailure, UsageError, type Ctx } from "./context.js";
 import { HELP, VERSION } from "./help.js";
@@ -45,6 +46,9 @@ export async function run(argv: string[], ctx: Ctx): Promise<number> {
         break;
       case "templates":
         await templates(ctx, sub, rest);
+        break;
+      case "settings":
+        await settings(ctx, sub, rest);
         break;
       default:
         throw new UsageError(`unknown command: ${cmd}`);

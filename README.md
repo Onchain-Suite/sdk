@@ -373,10 +373,11 @@ await onchain.templates.create({
   variables: [{ name: "name", required: true }, { name: "plan", default: "free" }],
 });
 
-// Render without sending: subject, html, text, plus missing/unknown variables and warnings
+// Render the DRAFT without sending: subject, html, text, plus missing/unknown variables and warnings.
+// Pass { version: n } to render a published version instead.
 const preview = await onchain.templates.validate("welcome", { variables: { name: "Ada" } });
 
-await onchain.templates.publish("welcome"); // → { version: 1, … }
+await onchain.templates.publish("welcome"); // → { version: 1, published_at, … }
 
 await onchain.emails.send(
   {
@@ -388,18 +389,35 @@ await onchain.emails.send(
 );
 ```
 
-`{{ variable }}` values are HTML-escaped. Sending fails with
-`TEMPLATE_NOT_PUBLISHED` before the first publish, `TEMPLATE_VARIABLE_MISSING`
-(`details.missing`) when a required variable is absent, and
-`TEMPLATE_NOT_FOUND` for an unknown or archived template. A `subject` passed
-with `template` overrides the template's.
+`{{ variable }}` values are HTML-escaped (`{{ x | raw }}` opts out for one
+tag). A variable is either `required` or has a `default`, not both; names are
+`[A-Za-z_][A-Za-z0-9_]{0,63}`. The client checks both before the request.
+
+Sending fails with `TEMPLATE_NOT_PUBLISHED` before the first publish,
+`TEMPLATE_VARIABLE_MISSING` (`details.missing`) when a required variable is
+absent, and `TEMPLATE_NOT_FOUND` for an unknown or archived template or an
+unknown `version` (`details.version`). A `subject` passed with `template`
+replaces the template's; `html`/`text` next to a template are refused.
+`get` and `list` show `template_id` (the id, even if you sent by alias) and
+`template_version` on every email.
+
+Publishing an unchanged draft returns the latest version instead of minting a
+new one, so `publish` is safe to repeat: the client retries it on a 5xx and on
+`TEMPLATE_PUBLISH_CONFLICT` (two publishes raced). `create` fails with
+`TEMPLATE_ALIAS_TAKEN` when another live template has the alias.
 
 Also: `templates.list({ q, limit, cursor })`, `templates.listAll()`,
-`templates.get(idOrAlias)`, `templates.update(idOrAlias, draft)`,
-`templates.versions(idOrAlias)`, `templates.version(idOrAlias, n)` and
-`templates.archive(idOrAlias)`. Every id parameter takes the alias too. A
-`send_only` or `read_only` key can read and validate templates but not change
-them.
+`templates.get(idOrAlias)`, `templates.update(idOrAlias, draft)` (`alias: null`
+removes the alias, `html: null` / `text: null` clear a body),
+`templates.versions(idOrAlias, { limit, cursor })` (one page, newest first),
+`templates.versionsAll(idOrAlias)`, `templates.version(idOrAlias, n)` and
+`templates.archive(idOrAlias)` (→ `{ id, archived_at }`; the alias becomes
+free). Every id parameter takes the alias too. A `send_only` or `read_only`
+key can read and validate templates but not change them.
+
+Sending a test of a template to a teammate (`POST /emails/templates/:id/test`)
+is a dashboard-only action; no API key can call it, so it is not in this
+client.
 
 ### One-time codes
 
@@ -423,9 +441,24 @@ code" card: `Your Acme verification code is 794884` in the subject, the code
 once in the body on its own line, a clear expiry line, and no other code-like
 numbers. Gmail's detection is its own and undocumented, so the card cannot be
 guaranteed, only made likely. Pass `link` for a magic link, or
-`template: { id, variables }` to use your own design: the API injects `code`,
-`brand`, `expires_at` and `link`, and `templates.validate` warns when the
-template breaks a detection rule. OTP bodies are deleted after 24 hours.
+`template: { id, version?, variables }` to use your own design: the API
+injects `code`, `brand`, `purpose`, `expires_in_minutes`, `expires_at` and
+`link` (they win over yours), and `templates.validate` warns when the template
+breaks a detection rule. OTP bodies (and the subject, which holds the code)
+are deleted after 24 hours.
+
+`sendOtp` checks the API's rules before the request and throws a `TypeError`
+naming the field:
+
+- `to` is exactly one recipient (an email, a wallet or an ENS/SNS name);
+- `expires_in_minutes` is a whole number from 1 to 1440;
+- `brand` is at most 60 characters, one line, no `<` `>`, and has no run of 4
+  or more digits (it would read as a second code);
+- `link` is `https://` and does not contain the code;
+- `locale` is `en` or `en-XX`;
+- `reply_to` and up to 8 `tags` are allowed (`kind` and `purpose` are set by
+  the API); `subject`, `html`, `text`, `headers` and `scheduled_at` are not,
+  because a code is sent now in the built-in layout or your template.
 
 ### Attachments
 
@@ -446,10 +479,35 @@ await onchain.emails.send({
 });
 ```
 
-At most 10 files and 10 MB in total after decoding. Executables and scripts
-(`.exe .bat .cmd .scr .js .vbs .jar .msi .com .ps1`) are refused, by the
-helpers before upload and by the API. `get` lists attachment metadata
-(`filename`, `size`, `content_type`), never the content.
+Limits, checked by the client before upload and again by the API:
+
+- per email: at most 10 files and 10 MB after decoding;
+- per request (a whole `batch`): at most 10 files by `path` and 20 MB in all;
+- `filename`: at most 255 characters, no `/`, `\`, `"` or control characters;
+- executables and scripts (`.exe .bat .cmd .scr .js .vbs .jar .msi .com .ps1`,
+  trailing dots and spaces ignored) are refused: `AttachmentTypeBlockedError`.
+
+A `path` is fetched by the API: `https` on a public address, no redirects
+(give the final URL), 5 s, 10 MB. A fetch that fails rejects with
+`AttachmentFetchFailedError`, whose `details.reason` is `blocked_address`,
+`dns_failed`, `timeout`, `too_large`, `http_status`, `redirect` or
+`connection_failed`. Too much in total is `AttachmentsTooLargeError`
+(`details.bytes`, `details.limit`). `get` lists attachment metadata
+(`filename`, `size`, `content_type`, and `content_id` for an inline part),
+never the content.
+
+### Retention settings
+
+```ts
+await onchain.settings.get(); // { body_retention_days: 30, log_retention_days: 365 }
+await onchain.settings.update({ body_retention_days: 7 }); // 1–30; log_retention_days 30–365
+```
+
+After `body_retention_days` the sealed body and attachments are deleted and
+`get` shows `body_purged: true`; after `log_retention_days` the email itself
+goes. One-time-code bodies always go after 24 hours. `get` needs a
+`read_write` or `read_only` key, `update` a `read_write` key. On an API
+without these routes yet both reject with `NotFoundError`.
 
 ### Batch, look up, list
 
@@ -537,7 +595,8 @@ on whether repeating the request could send the email twice:
 - **5xx (503 included), a timeout or a dropped connection** is ambiguous: the API may have
   stored and queued the email and then failed to answer. Repeating that
   `POST` would send it again. So these are retried for `get`, `list` and
-  `update`, `templates.validate` (which sends nothing), and for
+  `update`, `templates.validate` (which sends nothing), `templates.publish`
+  (an unchanged draft returns the same version), and for
   `send`/`batch`/`sendOtp` **only when you pass an `idempotencyKey`**.
   `503 SEND_UNAVAILABLE` is in this group on purpose: it means "stored but not
   queued", and the API's re-dispatcher can still send that stored email, so

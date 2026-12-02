@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   OnchainSuiteServer,
   OnchainSuiteError,
+  TemplateAliasTakenError,
   TemplateNotFoundError,
   TemplateVariableMissingError,
   type FetchLike,
@@ -58,7 +59,7 @@ describe("templates", () => {
       ok(tpl),
       ok(tpl),
       ok({ version: 1, subject: "Hi", published_at: "t" }),
-      ok({ data: [{ version: 1, subject: "Hi" }] }),
+      ok({ data: [{ version: 1, subject: "Hi", published_at: "t" }], has_more: false, next_cursor: null }),
       ok({ version: 1, subject: "Hi" }),
       ok({ id: "tpl_1", archived_at: "t" }),
     );
@@ -66,7 +67,11 @@ describe("templates", () => {
     await t.get("we lcome");
     await t.update("welcome", { subject: "Hello" });
     await expect(t.publish("welcome")).resolves.toMatchObject({ version: 1 });
-    await expect(t.versions("welcome")).resolves.toEqual([{ version: 1, subject: "Hi" }]);
+    await expect(t.versions("welcome")).resolves.toEqual({
+      data: [{ version: 1, subject: "Hi", published_at: "t" }],
+      has_more: false,
+      next_cursor: null,
+    });
     await t.version("welcome", 1);
     await t.archive("welcome");
     expect(m.calls.map((c) => `${c.method} ${c.url.slice(BASE.length)}`)).toEqual([
@@ -80,9 +85,50 @@ describe("templates", () => {
     expect(m.calls[1].body).toEqual({ subject: "Hello" });
   });
 
-  it("versions accepts a bare array too", async () => {
-    const m = mockFetch(ok([{ version: 2 }, { version: 1 }]));
-    await expect(client(m.fn).templates.versions("w")).resolves.toHaveLength(2);
+  it("versions pages by cursor (a version number) and versionsAll walks every page", async () => {
+    const m = mockFetch(
+      ok({ data: [{ version: 3 }, { version: 2 }], has_more: true, next_cursor: "2" }),
+      ok({ data: [{ version: 1 }], has_more: false, next_cursor: null }),
+      ok({ data: [], has_more: false, next_cursor: null }),
+    );
+    const t = client(m.fn).templates;
+    const seen: number[] = [];
+    for await (const v of t.versionsAll("w")) seen.push(v.version);
+    expect(seen).toEqual([3, 2, 1]);
+    expect(m.calls[1].url).toBe(`${BASE}/emails/templates/w/versions?cursor=2`);
+    await t.versions("w", { limit: 5, cursor: 7 });
+    expect(m.calls[2].url).toBe(`${BASE}/emails/templates/w/versions?limit=5&cursor=7`);
+  });
+
+  it("create/update refuse a variable that is both required and defaulted, or badly named", () => {
+    const t = client(mockFetch().fn).templates;
+    expect(() =>
+      t.create({ name: "W", subject: "s", variables: [{ name: "name", required: true, default: "there" }] }),
+    ).toThrow(/both required and have a default/);
+    expect(() => t.update("w", { variables: [{ name: "first-name" }] })).toThrow(/must match/);
+    // required with default: null is what the API itself returns, and is fine
+    const m = mockFetch(ok({}));
+    return client(m.fn).templates.update("w", { variables: [{ name: "x", required: true, default: null }], alias: null, html: null });
+  });
+
+  it("publish retries a TEMPLATE_PUBLISH_CONFLICT (an unchanged draft returns the latest version)", async () => {
+    vi.useFakeTimers();
+    try {
+      const m = mockFetch(apiError(409, "TEMPLATE_PUBLISH_CONFLICT"), ok({ version: 4, published_at: "t" }));
+      const p = client(m.fn).templates.publish("w");
+      await vi.advanceTimersByTimeAsync(2000);
+      await expect(p).resolves.toMatchObject({ version: 4 });
+      expect(m.calls).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a taken alias is a TemplateAliasTakenError and is not retried", async () => {
+    const m = mockFetch(apiError(409, "TEMPLATE_ALIAS_TAKEN"));
+    const err = await client(m.fn).templates.create({ name: "W", alias: "w", subject: "s" }).catch((e) => e);
+    expect(err).toBeInstanceOf(TemplateAliasTakenError);
+    expect(m.calls).toHaveLength(1);
   });
 
   it("refuses an empty update and a bad version number", () => {
@@ -100,7 +146,7 @@ describe("templates", () => {
     expect(m.calls[0]).toMatchObject({ method: "POST", url: `${BASE}/emails/templates/welcome/validate`, body: { variables: { name: "Ada", x: 1 }, version: 2 } });
   });
 
-  it("validate is retried on a 5xx (it sends nothing), publish is not", async () => {
+  it("validate is retried on a 5xx (it sends nothing), create is not", async () => {
     vi.useFakeTimers();
     try {
       const m = mockFetch(apiError(502, "INTERNAL_ERROR"), ok({ subject: "s", html: null, text: null, missing: [], unknown: [], warnings: [] }));
@@ -112,7 +158,7 @@ describe("templates", () => {
       vi.useRealTimers();
     }
     const m2 = mockFetch(apiError(502, "INTERNAL_ERROR"), ok({}));
-    await expect(client(m2.fn).templates.publish("w")).rejects.toBeInstanceOf(OnchainSuiteError);
+    await expect(client(m2.fn).templates.create({ name: "W", subject: "s" })).rejects.toBeInstanceOf(OnchainSuiteError);
     expect(m2.calls).toHaveLength(1);
   });
 

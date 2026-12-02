@@ -7,7 +7,12 @@ export const BLOCKED_ATTACHMENT_EXTENSIONS: readonly string[] = Object.freeze([
 
 /** The API's limits, for a friendly error before a 10 MB upload is refused. */
 export const MAX_ATTACHMENTS = 10;
+/** Per email, after decoding. */
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+/** Per request (a batch), after decoding. */
+export const MAX_REQUEST_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+/** Attachments given by `path` (fetched by the API) per request. */
+export const MAX_REQUEST_ATTACHMENT_PATHS = 10;
 
 const TYPES: Record<string, string> = {
   ".pdf": "application/pdf",
@@ -96,9 +101,55 @@ export function guessContentType(filename: string): string | undefined {
   return TYPES[extension(filename)];
 }
 
+/**
+ * The API's per-email and per-request attachment limits, checked before a
+ * large body is uploaded only to be refused. The API checks again
+ * (`ATTACHMENTS_TOO_LARGE`, `ATTACHMENT_TYPE_BLOCKED`); for `path` files only
+ * the count can be known here, their size is the API's to measure.
+ */
+export function checkRequestAttachments(emails: Array<{ attachments?: Attachment[] }>): void {
+  let total = 0;
+  let paths = 0;
+  emails.forEach((e, i) => {
+    const list = e?.attachments;
+    if (list === undefined) return;
+    const where = emails.length > 1 ? `emails[${i}].attachments` : "attachments";
+    if (!Array.isArray(list)) throw new TypeError(`${where} must be an array`);
+    if (list.length > MAX_ATTACHMENTS) throw new TypeError(`${where}: at most ${MAX_ATTACHMENTS} files per email`);
+    let bytes = 0;
+    for (const a of list) {
+      checkName(a?.filename);
+      if (typeof a.content === "string") bytes += decodedLength(a.content);
+      else if (typeof a.path === "string") paths++;
+      else throw new TypeError(`${where}: ${(a as { filename: string }).filename} needs content (base64) or path (https URL)`);
+    }
+    if (bytes > MAX_ATTACHMENT_BYTES) {
+      throw new TypeError(`${where}: ${bytes} bytes; attachments are at most 10 MB per email`);
+    }
+    total += bytes;
+  });
+  if (total > MAX_REQUEST_ATTACHMENT_BYTES) {
+    throw new TypeError(`attachments total ${total} bytes; at most 20 MB per request`);
+  }
+  if (paths > MAX_REQUEST_ATTACHMENT_PATHS) {
+    throw new TypeError(`${paths} attachments by path; at most ${MAX_REQUEST_ATTACHMENT_PATHS} per request`);
+  }
+}
+
+/** Bytes a base64 string decodes to (line breaks allowed, as the API allows them). */
+export function decodedLength(b64: string): number {
+  const s = b64.replace(/\s+/g, "");
+  const pad = s.endsWith("==") ? 2 : s.endsWith("=") ? 1 : 0;
+  return Math.max(0, Math.floor((s.length * 3) / 4) - pad);
+}
+
 function checkName(filename: string): void {
   if (typeof filename !== "string" || !filename.trim()) {
     throw new TypeError("An attachment needs a filename");
+  }
+  if (filename.length > 255) throw new TypeError(`${filename.slice(0, 40)}…: filenames are at most 255 characters`);
+  if (/[\/\\"\u0000-\u001f\u007f]/.test(filename)) {
+    throw new TypeError(`${filename}: a filename may not contain / \\ " or control characters`);
   }
   const ext = extension(filename);
   if (BLOCKED_ATTACHMENT_EXTENSIONS.includes(ext)) {
@@ -117,6 +168,8 @@ function withOptions(
 }
 
 function extension(name: string): string {
+  // The API ignores trailing dots and spaces ("run.exe. " is still .exe).
+  name = name.replace(/[. ]+$/, "");
   const i = name.lastIndexOf(".");
   return i <= 0 ? "" : name.slice(i).toLowerCase();
 }

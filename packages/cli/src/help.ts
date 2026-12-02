@@ -24,8 +24,10 @@ Emails
 
 One-time codes
   otp send                    --from --to --code --brand --purpose sign_in|sign_up|verify_email|reset_password|confirm_action
-                              [--expires-in minutes (10)] [--link url] [--locale en]
-                              [--template alias --var k=v ...] [--idempotency-key k] [--dry-run]
+                              [--expires-in 1-1440 (10)] [--link https-url] [--locale en|en-XX]
+                              [--reply-to addr] [--tag k=v ...] [--template alias [--template-version n] --var k=v ...]
+                              [--idempotency-key k] [--dry-run]
+                              One recipient; the brand may not hold 4+ digits in a row; the link may not hold the code.
 
 Templates
   templates list              [--q text] [--limit n] [--cursor c | --all]
@@ -35,9 +37,13 @@ Templates
   templates push <manifest>   Create or update the draft from files  [--dry-run] [--publish]
   templates pull <ref>        Write the draft (or --version n) as files  [--out dir]
   templates publish <ref>     Freeze the draft as the next version
-  templates validate <ref>    Render without sending  [--var k=v ...] [--version n] [--strict]
-  templates versions <ref>
+  templates validate <ref>    Render the draft (or --version n) without sending  [--var k=v ...] [--strict]
+  templates versions <ref>    [--limit n] [--cursor c | --all]
   templates archive <ref> --yes
+
+Settings (retention)
+  settings get
+  settings set                [--body-retention-days 1-30] [--log-retention-days 30-365]
 
 Global flags
   --json                      Machine-readable output; errors as JSON on stderr

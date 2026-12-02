@@ -28,11 +28,13 @@ const idempotencyKey = () =>
     );
 
 const templateVariable = () =>
-  z.object({
-    name: z.string(),
-    required: z.boolean().optional(),
-    default: z.string().optional(),
-  });
+  z
+    .object({
+      name: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/),
+      required: z.boolean().optional(),
+      default: z.string().nullable().optional(),
+    })
+    .refine((v) => !(v.required && v.default != null), { message: "a required variable cannot have a default" });
 
 // Base64 bytes or a public https URL that the API fetches. The server never
 // reads local files, so a prompt-injected agent cannot use this tool to mail
@@ -85,7 +87,7 @@ export function registerTools(server: McpServer, { client, environment }: ToolCo
         html: z.string().optional(),
         text: z.string().optional(),
         template: templateRef().optional(),
-        attachments: z.array(attachment()).max(10).optional(),
+        attachments: z.array(attachment()).max(10).optional().describe("At most 10 files and 10 MB per email; at most 10 by path"),
         tags: z.record(z.string()).optional(),
         headers: z.record(z.string()).optional(),
         scheduled_at: z.string().optional(),
@@ -103,16 +105,24 @@ export function registerTools(server: McpServer, { client, environment }: ToolCo
       title: "WRITE: send a one-time code",
       description:
         `WRITE, sends mail. ${mode} Emails a verification code in a layout shaped for Gmail's "Copy code" card ` +
-        "(code in the subject, once in the body, an expiry line). You generate and verify the code; this only delivers it.",
+        "(code in the subject, once in the body, an expiry line). You generate and verify the code; this only delivers it. " +
+        "Sent now: there is no subject, html, headers or scheduled_at.",
       inputSchema: {
         from: z.string(),
-        to: z.string(),
+        to: z.string().describe("Exactly one recipient: an email, a wallet, or an ENS/SNS name"),
         code: z.string().regex(/^[A-Za-z0-9]{4,10}$/).describe("4-10 letters or digits; digits recommended"),
-        brand: z.string().describe("Product name as it should read in the subject"),
-        expires_in_minutes: z.number().int().positive(),
+        brand: z
+          .string()
+          .max(60)
+          .regex(/^[^<>\r\n]*$/, "one line, no < or >")
+          .refine((b) => !/\d{4,}/.test(b), "no run of 4 or more digits (it would read as a second code)")
+          .describe("Product name as it should read in the subject"),
+        expires_in_minutes: z.number().int().min(1).max(1440),
         purpose: z.enum(["sign_in", "sign_up", "verify_email", "reset_password", "confirm_action"]),
-        link: z.string().url().optional(),
-        locale: z.string().optional(),
+        link: z.string().regex(/^https:\/\//i, "https:// only").optional().describe("Must not contain the code"),
+        locale: z.string().regex(/^en(-[A-Za-z]{2})?$/, "en or en-XX only").optional(),
+        reply_to: recipients().optional(),
+        tags: z.record(z.string()).optional().describe("At most 8; kind and purpose are set by the API"),
         template: templateRef().optional().describe("Your own OTP template; code, brand, expires_at and link are injected"),
         idempotency_key: idempotencyKey(),
       },
@@ -217,10 +227,10 @@ export function registerTools(server: McpServer, { client, environment }: ToolCo
       inputSchema: {
         id: z.string().describe("Id or alias"),
         name: z.string().optional(),
-        alias: z.string().regex(/^[a-z0-9_-]{1,64}$/).optional(),
+        alias: z.string().regex(/^[a-z0-9_-]{1,64}$/).nullable().optional().describe("null removes the alias"),
         subject: z.string().optional(),
-        html: z.string().optional(),
-        text: z.string().optional(),
+        html: z.string().nullable().optional().describe("null clears the HTML body"),
+        text: z.string().nullable().optional().describe("null clears the text body"),
         variables: z.array(templateVariable()).optional(),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -233,7 +243,7 @@ export function registerTools(server: McpServer, { client, environment }: ToolCo
     {
       title: "Preview a template",
       description:
-        "READ-ONLY, sends nothing. Renders the draft (or `version`) with `variables` and returns subject/html/text plus " +
+        "READ-ONLY, sends nothing. Renders the DRAFT, or a published `version`, with `variables` and returns subject/html/text plus " +
         "missing and unknown variables and warnings (e.g. an OTP template whose subject lacks the code).",
       inputSchema: { id: z.string(), variables: variables().optional(), version: z.number().int().positive().optional() },
       annotations: { readOnlyHint: true, openWorldHint: true },
@@ -247,7 +257,7 @@ export function registerTools(server: McpServer, { client, environment }: ToolCo
       title: "WRITE: publish a template",
       description:
         "WRITE, changes live mail. Freezes the draft as the next immutable version; every send that does not pin a version uses it " +
-        "from now on. Validate first. Needs a read_write key.",
+        "from now on. An unchanged draft returns the latest version instead of a new one. Validate first. Needs a read_write key.",
       inputSchema: { id: z.string() },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },
@@ -286,6 +296,12 @@ function hint(e: OnchainSuiteError): string | undefined {
       return "Publish the template (publish_template) before sending with it.";
     case "TEMPLATE_VARIABLE_MISSING":
       return "Pass the variables listed in details.missing; validate_template shows what a template needs.";
+    case "TEMPLATE_ALIAS_TAKEN":
+      return "Another template already uses this alias; pick another or update that template.";
+    case "ATTACHMENT_FETCH_FAILED":
+      return "The API could not fetch an attachment path (details.reason). Use a public https URL that answers directly, without redirects.";
+    case "ATTACHMENTS_TOO_LARGE":
+      return "At most 10 MB per email and 20 MB per request.";
     case "DOMAIN_NOT_VERIFIED":
       return "`from` must be on a domain verified in the workspace (Dashboard → Domains).";
     case "RATE_LIMITED":

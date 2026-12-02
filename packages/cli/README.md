@@ -94,8 +94,9 @@ onchainsuite emails send \
 ```
 
 A local file is read and base64-encoded; an `https://` URL is fetched by the
-API. At most 10 files and 10 MB in total. Executables and scripts (`.exe`,
-`.js`, `.ps1`, …) are refused.
+API (no redirects: give the final URL). At most 10 files and 10 MB per email;
+executables and scripts (`.exe`, `.js`, `.ps1`, …) are refused. A URL the API
+cannot fetch fails with `ATTACHMENT_FETCH_FAILED` and a `details.reason`.
 
 ## Send a one-time code
 
@@ -111,9 +112,15 @@ the subject, once in the body on its own line, and an expiry line. Gmail decides
 whether to show the card, so it cannot be guaranteed. You generate and check
 the code; this only delivers it. `--purpose` is one of `sign_in`, `sign_up`,
 `verify_email`, `reset_password`, `confirm_action`. Add `--link` for a magic
-link, or `--template my-otp --var color=blue` to use your own template (the
-API injects `code`, `brand`, `expires_at` and `link`). `--dry-run` masks the
-code.
+link, `--reply-to`, `--tag app=web` (up to 8; `kind` and `purpose` are set by
+the API), or `--template my-otp [--template-version 2] --var color=blue` to use
+your own template (the API injects `code`, `brand`, `purpose`, `expires_at` and
+`link`). `--dry-run` masks the code.
+
+These are refused before anything is sent (exit 2): more than one recipient,
+`--expires-in` outside 1–1440, a brand with 4 or more digits in a row (it would
+read as a second code) or with `<` `>`, a `--link` that is not https or that
+contains the code, and a `--locale` other than `en` / `en-XX`.
 
 ## Templates as files
 
@@ -136,14 +143,20 @@ onchainsuite templates pull welcome --out emails/       # writes welcome.json, .
 $EDITOR emails/welcome.html
 onchainsuite templates push emails/welcome.json --dry-run   # which fields would change
 onchainsuite templates push emails/welcome.json             # create, or update the draft
-onchainsuite templates validate welcome --var name=Ada      # render it; sends nothing
+onchainsuite templates validate welcome --var name=Ada      # render the draft; sends nothing
 onchainsuite templates publish welcome                      # live sends use it from now on
-onchainsuite templates versions welcome
+onchainsuite templates versions welcome                     # newest first; --all for every page
 ```
 
 The alias identifies the template, so the same files push to staging and
 production, where the ids differ. `push` only changes the **draft**: sends keep
-using the last published version until you `publish` (or `push --publish`).
+using the last published version until you `publish` (or `push --publish`). A
+body the manifest no longer has is cleared from the draft. Publishing an
+unchanged draft returns the latest version rather than a new one, so it is safe
+to re-run. `validate` renders the draft unless you pass `--version n`.
+
+Variables in a manifest or `--variable` are `name`, `name!` (required) or
+`name=default`; a required variable cannot also have a default.
 
 `validate` exits 1 when a required variable is missing. With `--strict` it also
 exits 1 on unknown variables or warnings (such as an OTP template whose subject
@@ -156,6 +169,20 @@ onchainsuite templates validate welcome --vars-file fixtures/welcome.json --stri
 Also: `templates list [--q text] [--all]`, `templates get <alias> [--version n]`,
 `templates create --name … --subject … [--variable name! --variable plan=free]`,
 `templates archive <alias> --yes`.
+
+## Retention
+
+```bash
+onchainsuite settings get
+onchainsuite settings set --body-retention-days 7      # 1-30; bodies and attachments
+onchainsuite settings set --log-retention-days 90      # 30-365; the emails themselves
+```
+
+Reading needs a `read_write` or `read_only` key, changing a `read_write` key.
+One-time-code bodies always go after 24 hours.
+
+Sending a template test to a teammate is a dashboard-only action (no API key
+can do it), so the CLI does not have it.
 
 ## Read the log
 

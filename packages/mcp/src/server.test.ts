@@ -117,8 +117,17 @@ describe("tool calls", () => {
     expect(text(await c.callTool({ name: "send_otp", arguments: args }))).toEqual({ id: "em_otp" });
     expect(m.calls[0].url).toBe(`${BASE}/emails/otp`);
     expect(m.calls[0].body).toEqual(args);
-    const bad = await c.callTool({ name: "send_otp", arguments: { ...args, code: "1" } });
-    expect(bad.isError).toBe(true);
+    for (const over of [
+      { code: "1" },
+      { brand: "Acme 2026" },
+      { expires_in_minutes: 1441 },
+      { locale: "fr" },
+      { link: "https://acme.xyz/v?c=794884" },
+      { tags: { kind: "x" } },
+    ]) {
+      const bad = await c.callTool({ name: "send_otp", arguments: { ...args, ...over } });
+      expect(bad.isError, JSON.stringify(over)).toBe(true);
+    }
     expect(m.calls).toHaveLength(1);
   });
 
@@ -163,6 +172,16 @@ describe("tool calls", () => {
       "POST /emails/em_1/cancel",
     ]);
     expect(m.calls[1].body).toEqual({ subject: "Hello {{ name }}" });
+  });
+
+  it("update_template can clear a body and the alias; a required variable with a default is refused", async () => {
+    const m = mockFetch(ok({ id: "tpl_1" }));
+    const c = await connect(m.fn);
+    await c.callTool({ name: "update_template", arguments: { id: "welcome", alias: null, text: null } });
+    expect(m.calls[0].body).toEqual({ alias: null, text: null });
+    const bad = await c.callTool({ name: "create_template", arguments: { name: "W", subject: "s", variables: [{ name: "n", required: true, default: "x" }] } });
+    expect(bad.isError).toBe(true);
+    expect(m.calls).toHaveLength(1);
   });
 
   it("an API error comes back as isError with the code and a hint", async () => {

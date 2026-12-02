@@ -98,16 +98,16 @@ them.
 | Tool | Kind | What it does |
 | --- | --- | --- |
 | `send_email` | **WRITE, sends mail** | One email: html/text or a `template`, optional `attachments`, `tags`, `scheduled_at`, `idempotency_key`. |
-| `send_otp` | **WRITE, sends mail** | A one-time code in the layout Gmail recognises. |
+| `send_otp` | **WRITE, sends mail** | A one-time code in the layout Gmail recognises. One recipient; `expires_in_minutes` 1–1440; no 4-digit run in `brand`; `link` must not contain the code; `en`/`en-XX` only. |
 | `cancel_email` | **WRITE** | Cancel an email that is still `scheduled`. |
 | `create_template` | **WRITE** | A new template; its content becomes the draft. |
-| `update_template` | **WRITE** | Edit the draft. Live sends are unaffected until publish. |
-| `publish_template` | **WRITE, changes live mail** | Freeze the draft as the next version. |
+| `update_template` | **WRITE** | Edit the draft (`null` clears `alias`, `html` or `text`). Live sends are unaffected until publish. |
+| `publish_template` | **WRITE, changes live mail** | Freeze the draft as the next version. An unchanged draft returns the latest version. |
 | `list_emails` | read-only | The log, newest first, with filters. No recipient addresses. |
 | `get_email` | read-only | One email: per-recipient status, events, template, attachment metadata. |
 | `list_templates` | read-only | Templates, with `q` search. |
 | `get_template` | read-only | The draft, or one published `version`. |
-| `validate_template` | read-only | Render with variables; lists missing and unknown ones and warnings. Sends nothing. |
+| `validate_template` | read-only | Render the draft (or a `version`) with variables; lists missing and unknown ones and warnings. Sends nothing. |
 
 Attachments are base64 `content` or a public `https://` `path` that the API
 fetches. The server never reads local files, so an injected instruction cannot
@@ -135,6 +135,10 @@ ONCHAINSUITE_API_KEY=sk_test_… npx -y @onchainsuite/mcp
 
 It speaks MCP over stdin/stdout and logs to stderr only. Without a valid key
 it exits with a message.
+
+Retention settings and template test sends are deliberately not tools: retention
+is a workspace decision for a person (use the CLI or the dashboard), and test
+sends are dashboard-only.
 
 ## Not yet
 

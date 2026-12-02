@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  AttachmentFetchFailedError,
   ERROR_CLASSES,
   OnchainSuiteError,
   OnchainSuiteServer,
@@ -45,6 +46,36 @@ describe("emails.sendOtp", () => {
     expect(m.calls).toHaveLength(0);
   });
 
+  it.each([
+    [{ to: ["a@x.com", "b@x.com"] }, /exactly one recipient/],
+    [{ to: "a@x.com, b@x.com" }, /exactly one recipient/],
+    [{ locale: "fr" }, /en or en-XX/],
+    [{ locale: "en-GB" }, null],
+    [{ expires_in_minutes: 0 }, /1 to 1440/],
+    [{ expires_in_minutes: 1441 }, /1 to 1440/],
+    [{ expires_in_minutes: 2.5 }, /1 to 1440/],
+    [{ brand: "Acme 2026" }, /4 or more digits/],
+    [{ brand: "Acme 202" }, null],
+    [{ brand: "<b>Acme</b>" }, /without < or >/],
+    [{ link: "https://acme.xyz/verify?c=794884" }, /must not contain the code/],
+    [{ link: "http://acme.xyz/verify" }, /https/],
+    [{ purpose: "login" }, /purpose must be one of/],
+    [{ tags: { kind: "x" } }, /set by the API/],
+    [{ subject: "Your code" }, /subject is not accepted/],
+    [{ html: "<p>x</p>" }, /html is not accepted/],
+    [{ headers: { "X-A": "1" } }, /headers is not accepted/],
+    [{ scheduled_at: "2026-12-03T00:00:00Z" }, /scheduled_at is not accepted/],
+  ])("checks %j locally", async (over, error) => {
+    const m = mockFetch(ok({ id: "e" }));
+    const call = () => client(m.fn).emails.sendOtp({ ...otp, ...over } as never);
+    if (error) {
+      expect(call).toThrow(error);
+      expect(m.calls).toHaveLength(0);
+    } else {
+      await expect(call()).resolves.toEqual({ id: "e" });
+    }
+  });
+
   it("passes a custom template through", async () => {
     const m = mockFetch(ok({ id: "e" }));
     await client(m.fn).emails.sendOtp({ ...otp, template: { id: "otp-branded", variables: { color: "red" } } });
@@ -78,6 +109,26 @@ describe("attachments", () => {
     expect(() => attachmentFromBytes("run.EXE", new Uint8Array(1))).toThrow(/cannot be attached/);
     expect(() => attachmentFromBytes("x.ps1", new Uint8Array(1))).toThrow(/cannot be attached/);
     expect(() => attachmentFromUrl("https://cdn.acme.xyz/a.js")).toThrow(/cannot be attached/);
+  });
+
+  it("refuses bad filenames and a blocked type hidden behind trailing dots", () => {
+    expect(() => attachmentFromBytes("a/b.pdf", new Uint8Array(1))).toThrow(/may not contain/);
+    expect(() => attachmentFromBytes('a"b.pdf', new Uint8Array(1))).toThrow(/may not contain/);
+    expect(() => attachmentFromBytes("x".repeat(256) + ".pdf", new Uint8Array(1))).toThrow(/255/);
+    expect(() => attachmentFromBytes("run.exe. ", new Uint8Array(1))).toThrow(/cannot be attached/);
+  });
+
+  it("checks the per-request caps across a batch before uploading", async () => {
+    const m = mockFetch();
+    const c = client(m.fn);
+    const big = { filename: "big.bin", content: "A".repeat(Math.ceil((7 * 1024 * 1024 * 4) / 3)) }; // ~7 MB
+    const mk = (attachments: unknown[]) => ({ from: "a@acme.xyz", to: "b@x.com", subject: "s", text: "t", attachments }) as never;
+    expect(() => c.emails.batch([mk([big]), mk([big]), mk([big])])).toThrow(/20 MB per request/);
+    const url = (i: number) => ({ filename: `f${i}.pdf`, path: `https://cdn.acme.xyz/${i}.pdf` });
+    expect(() => c.emails.batch([mk([1, 2, 3, 4, 5, 6].map(url)), mk([7, 8, 9, 10, 11].map(url))])).toThrow(/at most 10 per request/);
+    expect(() => c.emails.send(mk([big, big]))).toThrow(/10 MB per email/);
+    expect(() => c.emails.send(mk(Array.from({ length: 11 }, (_, i) => url(i))))).toThrow(/at most 10 files/);
+    expect(m.calls).toHaveLength(0);
   });
 
   it("refuses a file over 10 MB", () => {
@@ -123,6 +174,26 @@ describe("typed errors", () => {
     const err = await client(m.fn).emails.get("x").catch((e) => e);
     expect(err).toBeInstanceOf(RateLimitedError);
     expect(err.retryAfter).toBe(120);
+  });
+
+  it("attachment fetch failures carry details.reason on a typed error", async () => {
+    const m = mockFetch(apiError(422, "ATTACHMENT_FETCH_FAILED", { reason: "redirect" }));
+    const err = await client(m.fn)
+      .emails.send({ from: "a@acme.xyz", to: "b@x.com", subject: "s", text: "t", attachments: [attachmentFromUrl("https://cdn.acme.xyz/a.pdf")] })
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(AttachmentFetchFailedError);
+    expect(err.details).toEqual({ reason: "redirect" });
+  });
+
+  it("the retired *_NOT_SUPPORTED_YET codes are gone, the new ones are present", () => {
+    expect(ERROR_CLASSES).not.toHaveProperty("ATTACHMENTS_NOT_SUPPORTED_YET");
+    expect(ERROR_CLASSES).not.toHaveProperty("TEMPLATES_NOT_SUPPORTED_YET");
+    for (const code of [
+      "TEMPLATE_ALIAS_TAKEN", "TEMPLATE_PUBLISH_CONFLICT", "TEMPLATE_NOT_PUBLISHED", "TEMPLATE_VARIABLE_MISSING",
+      "TEST_RECIPIENT_NOT_MEMBER", "ATTACHMENT_TYPE_BLOCKED", "ATTACHMENTS_TOO_LARGE", "ATTACHMENT_FETCH_FAILED",
+    ]) {
+      expect(ERROR_CLASSES, code).toHaveProperty(code);
+    }
   });
 
   it("a code-less 404 still maps to NotFoundError via the status fallback", async () => {

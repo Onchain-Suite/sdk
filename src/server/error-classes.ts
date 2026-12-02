@@ -47,22 +47,6 @@ export class ScheduledAtTooFarError extends OnchainSuiteError {
   }
 }
 
-/** `ATTACHMENTS_NOT_SUPPORTED_YET` — 422: an older API that does not take attachments yet. */
-export class AttachmentsNotSupportedYetError extends OnchainSuiteError {
-  constructor(init: OnchainSuiteErrorInit) {
-    super(init);
-    this.name = "AttachmentsNotSupportedYetError";
-  }
-}
-
-/** `TEMPLATES_NOT_SUPPORTED_YET` — 422: an older API that does not take templates yet. */
-export class TemplatesNotSupportedYetError extends OnchainSuiteError {
-  constructor(init: OnchainSuiteErrorInit) {
-    super(init);
-    this.name = "TemplatesNotSupportedYetError";
-  }
-}
-
 /** `IDEMPOTENCY_KEY_REUSED` — 409: the key was used in the last 24 h with a different body. */
 export class IdempotencyKeyReusedError extends OnchainSuiteError {
   constructor(init: OnchainSuiteErrorInit) {
@@ -191,6 +175,54 @@ export class TemplateVariableMissingError extends OnchainSuiteError {
   }
 }
 
+/** `TEMPLATE_ALIAS_TAKEN` — 409: another live template in the workspace has this alias. */
+export class TemplateAliasTakenError extends OnchainSuiteError {
+  constructor(init: OnchainSuiteErrorInit) {
+    super(init);
+    this.name = "TemplateAliasTakenError";
+  }
+}
+
+/** `TEMPLATE_PUBLISH_CONFLICT` — 409: two publishes raced; retry (`templates.publish` retries it once for you). */
+export class TemplatePublishConflictError extends OnchainSuiteError {
+  constructor(init: OnchainSuiteErrorInit) {
+    super(init);
+    this.name = "TemplatePublishConflictError";
+  }
+}
+
+/** `TEST_RECIPIENT_NOT_MEMBER` — 422: a dashboard test send to someone who is not an active member of the workspace. */
+export class TestRecipientNotMemberError extends OnchainSuiteError {
+  constructor(init: OnchainSuiteErrorInit) {
+    super(init);
+    this.name = "TestRecipientNotMemberError";
+  }
+}
+
+/** `ATTACHMENT_TYPE_BLOCKED` — 422: an executable or script attachment; `details.extension`. */
+export class AttachmentTypeBlockedError extends OnchainSuiteError {
+  constructor(init: OnchainSuiteErrorInit) {
+    super(init);
+    this.name = "AttachmentTypeBlockedError";
+  }
+}
+
+/** `ATTACHMENTS_TOO_LARGE` — 422: over 10 MB for one email or 20 MB across a request; `details.bytes`, `details.limit`. */
+export class AttachmentsTooLargeError extends OnchainSuiteError {
+  constructor(init: OnchainSuiteErrorInit) {
+    super(init);
+    this.name = "AttachmentsTooLargeError";
+  }
+}
+
+/** `ATTACHMENT_FETCH_FAILED` — 422: an attachment `path` could not be fetched; `details.reason` (`blocked_address`, `dns_failed`, `timeout`, `too_large`, `http_status`, `redirect`, `connection_failed`). */
+export class AttachmentFetchFailedError extends OnchainSuiteError {
+  constructor(init: OnchainSuiteErrorInit) {
+    super(init);
+    this.name = "AttachmentFetchFailedError";
+  }
+}
+
 /** `NOT_FOUND` — 404: no such resource in the workspace (or not visible to this key). */
 export class NotFoundError extends OnchainSuiteError {
   constructor(init: OnchainSuiteErrorInit) {
@@ -245,8 +277,6 @@ export const ERROR_CLASSES: Readonly<Record<string, new (init: OnchainSuiteError
   SCHEDULED_AT_INVALID: ScheduledAtInvalidError,
   SCHEDULED_AT_IN_PAST: ScheduledAtInPastError,
   SCHEDULED_AT_TOO_FAR: ScheduledAtTooFarError,
-  ATTACHMENTS_NOT_SUPPORTED_YET: AttachmentsNotSupportedYetError,
-  TEMPLATES_NOT_SUPPORTED_YET: TemplatesNotSupportedYetError,
   IDEMPOTENCY_KEY_REUSED: IdempotencyKeyReusedError,
   DOMAIN_NOT_VERIFIED: DomainNotVerifiedError,
   SENDER_IDENTITY_NOT_READY: SenderIdentityNotReadyError,
@@ -263,6 +293,12 @@ export const ERROR_CLASSES: Readonly<Record<string, new (init: OnchainSuiteError
   TEMPLATE_NOT_FOUND: TemplateNotFoundError,
   TEMPLATE_NOT_PUBLISHED: TemplateNotPublishedError,
   TEMPLATE_VARIABLE_MISSING: TemplateVariableMissingError,
+  TEMPLATE_ALIAS_TAKEN: TemplateAliasTakenError,
+  TEMPLATE_PUBLISH_CONFLICT: TemplatePublishConflictError,
+  TEST_RECIPIENT_NOT_MEMBER: TestRecipientNotMemberError,
+  ATTACHMENT_TYPE_BLOCKED: AttachmentTypeBlockedError,
+  ATTACHMENTS_TOO_LARGE: AttachmentsTooLargeError,
+  ATTACHMENT_FETCH_FAILED: AttachmentFetchFailedError,
   NOT_FOUND: NotFoundError,
   UNAUTHORIZED: UnauthorizedError,
   FORBIDDEN: ForbiddenError,

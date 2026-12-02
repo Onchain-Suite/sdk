@@ -1,4 +1,6 @@
 import type { HttpClient } from "./http.js";
+import { checkRequestAttachments } from "./attachments.js";
+import { checkOtp } from "./otp.js";
 import { encodeId, iso, paginate, toPage } from "./paging.js";
 import type {
   CanceledEmail,
@@ -27,10 +29,12 @@ export class Emails {
 
   /** `POST /emails`. Resolves to `{ id }`; delivery is asynchronous. */
   send(params: SendEmailParams, options: RequestOptions = {}): Promise<CreatedEmail> {
+    const body = serializeEmail(params, "params");
+    checkRequestAttachments([params]);
     return this.http.request<CreatedEmail>({
       method: "POST",
       path: "/emails",
-      body: serializeEmail(params, "params"),
+      body,
       idempotencyKey: options.idempotencyKey,
     });
   }
@@ -43,10 +47,12 @@ export class Emails {
     if (!Array.isArray(emails) || emails.length === 0) {
       throw new TypeError("emails.batch() takes a non-empty array of emails");
     }
+    const body = emails.map((e, i) => serializeEmail(e, `emails[${i}]`));
+    checkRequestAttachments(emails);
     return this.http.request<CreatedEmail[]>({
       method: "POST",
       path: "/emails/batch",
-      body: emails.map((e, i) => serializeEmail(e, `emails[${i}]`)),
+      body,
       idempotencyKey: options.idempotencyKey,
     });
   }
@@ -96,17 +102,7 @@ export class Emails {
    * a retry never mails a second code.
    */
   sendOtp(params: SendOtpParams, options: RequestOptions = {}): Promise<CreatedEmail> {
-    if (!params || typeof params !== "object") {
-      throw new TypeError("emails.sendOtp() takes an object");
-    }
-    for (const k of ["from", "to", "code", "brand", "purpose"] as const) {
-      if (typeof params[k] !== "string" || !params[k].trim()) {
-        throw new TypeError(`emails.sendOtp(): ${k} is required`);
-      }
-    }
-    if (!/^[A-Za-z0-9]{4,10}$/.test(params.code)) {
-      throw new TypeError("emails.sendOtp(): code must be 4-10 letters or digits");
-    }
+    checkOtp(params);
     return this.http.request<CreatedEmail>({
       method: "POST",
       path: "/emails/otp",

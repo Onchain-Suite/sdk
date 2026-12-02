@@ -45,8 +45,10 @@ export interface RequestOptions {
   query?: Record<string, string | number | undefined>;
   body?: unknown;
   idempotencyKey?: string;
-  /** A POST that changes nothing (a render preview) and so is safe to repeat. */
+  /** A POST that is safe to repeat: it changes nothing, or a repeat returns the first result. */
   safeToRepeat?: boolean;
+  /** API error codes that mean "nothing happened, try again" for this call (e.g. a lost race). */
+  retryOnCodes?: string[];
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -116,6 +118,7 @@ export class HttpClient {
 
       const retryable =
         error.status === 429 ||
+        Boolean(opts.retryOnCodes?.includes(error.code)) ||
         ((error.status >= 500 || error.status === 0) && ambiguousIsRetryable);
       if (!retryable || attempt >= this.maxRetries) throw error;
       const delay =

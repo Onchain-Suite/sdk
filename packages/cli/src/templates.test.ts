@@ -60,6 +60,19 @@ describe("templates push / pull", () => {
     expect(m.calls.every((c) => c.method === "GET")).toBe(true);
   });
 
+  it("push clears a body the manifest no longer has", async () => {
+    const m = mockFetch(ok(tpl()), ok(tpl()));
+    const h = harness({ fetch: m.fn, env });
+    writeFileSync(join(h.dir, "welcome.html"), "<p>Hi {{ name }}</p>");
+    writeFileSync(join(h.dir, "welcome.json"), JSON.stringify({
+      name: "Welcome", alias: "welcome", subject: "Hi {{ name }}", html_file: "welcome.html", variables: [{ name: "name", required: true }],
+    }));
+    expect(await h.run(["templates", "push", "welcome.json"])).toBe(0);
+    expect(m.calls[1].method).toBe("PATCH");
+    expect(m.calls[1].body).toMatchObject({ html: "<p>Hi {{ name }}</p>", text: null });
+    expect(h.stdout[0]).toContain("text");
+  });
+
   it("pull writes a manifest that push reads back", async () => {
     const m = mockFetch(ok(tpl()));
     const h = harness({ fetch: m.fn, env });
@@ -97,12 +110,16 @@ describe("templates validate / publish / versions / create / list / archive", ()
   });
 
   it("publish and versions", async () => {
-    const m = mockFetch(ok({ version: 3, subject: "s" }), ok({ data: [{ version: 3, subject: "s", published_at: "t3" }, { version: 2, subject: "s", published_at: "t2" }] }));
+    const m = mockFetch(
+      ok({ version: 3, subject: "s" }),
+      ok({ data: [{ version: 3, subject: "s", published_at: "t3" }, { version: 2, subject: "s", published_at: "t2" }], has_more: true, next_cursor: "2" }),
+    );
     const h = harness({ fetch: m.fn, env });
     expect(await h.run(["templates", "publish", "welcome"])).toBe(0);
     expect(h.stdout[0]).toContain("v3");
     expect(await h.run(["templates", "versions", "welcome"])).toBe(0);
     expect(h.stdout[1]).toMatch(/v3\s+t3/);
+    expect(h.stdout[1]).toContain("--cursor 2");
   });
 
   it("create from flags with variable specs", async () => {
@@ -133,5 +150,7 @@ describe("templates validate / publish / versions / create / list / archive", ()
     expect(parseVariable("name!")).toEqual({ name: "name", required: true });
     expect(parseVariable("plan=free")).toEqual({ name: "plan", default: "free" });
     expect(() => parseVariable("1bad")).toThrow();
+    expect(() => parseVariable("a.b")).toThrow();
+    expect(() => parseVariable("name!=there")).toThrow(/cannot have a default/);
   });
 });

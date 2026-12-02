@@ -196,7 +196,11 @@ export function describeEmail(e: Email): string {
   if (e.tags?.length) lines.push(`Tags:      ${e.tags.map((t) => `${t.name}=${t.value}`).join(", ")}`);
   if (e.body_purged) lines.push("Body:      purged (past the retention period)");
   if (e.attachments?.length) {
-    lines.push("", "Attachments:", ...e.attachments.map((a) => `  ${a.filename}  ${a.content_type}  ${a.size} B`));
+    lines.push(
+      "",
+      "Attachments:",
+      ...e.attachments.map((a) => `  ${a.filename}  ${a.content_type}  ${a.size} B${a.content_id ? `  cid:${a.content_id}` : ""}`),
+    );
   }
   if (e.recipients?.length) {
     lines.push("", table([["RECIPIENT", "KIND", "STATUS", "LAST EVENT"], ...e.recipients.map((r) => [r.address, r.kind, r.status, r.last_event_at ?? ""])]));

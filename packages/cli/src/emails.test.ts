@@ -89,7 +89,7 @@ describe("emails list / get / cancel / reschedule", () => {
   it("get prints recipients, events and template info", async () => {
     const m = mockFetch(ok({
       id: "em_1", environment: "live", from: "a@acme.xyz", subject: "Hi", created_at: "t", status: "partially_failed", scheduled_at: null,
-      tags: [], template_id: "tpl_1", template_version: 3, attachments: [{ filename: "r.pdf", size: 3, content_type: "application/pdf" }],
+      tags: [], template_id: "tpl_1", template_version: 3, attachments: [{ filename: "r.pdf", size: 3, content_type: "application/pdf" }, { filename: "logo.png", size: 9, content_type: "image/png", content_id: "logo" }],
       recipients: [{ id: "r1", kind: "to", address: "a@x.com", type: "email", status: "bounced", last_event_at: "t" }],
       events: [{ type: "bounced", recipient_id: "r1", created_at: "t", bounce: { type: "hard", subtype: "NoEmail" } }],
     }));
@@ -98,6 +98,7 @@ describe("emails list / get / cancel / reschedule", () => {
     const out = h.stdout[0];
     expect(out).toContain("Template:  tpl_1 v3");
     expect(out).toContain("r.pdf");
+    expect(out).toContain("cid:logo");
     expect(out).toContain("bounced (hard/NoEmail)");
   });
 
@@ -137,6 +138,31 @@ describe("otp send", () => {
     const h = harness({ env });
     expect(await h.run([...base.slice(0, 7), "12", "--brand", "Acme", "--purpose", "sign_in"])).toBe(2);
     expect(await h.run([...base.slice(0, -1), "login"])).toBe(2);
+  });
+
+  it("applies the API's OTP rules before sending (exit 2, no request)", async () => {
+    const m = mockFetch();
+    const h = harness({ fetch: m.fn, env });
+    const brandAt = base.indexOf("--brand") + 1;
+    const withBrand = (b: string) => base.map((x, i) => (i === brandAt ? b : x));
+    expect(await h.run(withBrand("Acme 2026"))).toBe(2);
+    expect(h.stderr.at(-1)).toMatch(/4 or more digits/);
+    expect(await h.run([...base, "--link", "https://acme.xyz/v?c=794884"])).toBe(2);
+    expect(h.stderr.at(-1)).toMatch(/must not contain the code/);
+    expect(await h.run([...base, "--locale", "de"])).toBe(2);
+    expect(await h.run([...base, "--expires-in", "1441"])).toBe(2);
+    expect(await h.run([...base, "--tag", "kind=x"])).toBe(2);
+    expect(m.calls).toHaveLength(0);
+  });
+
+  it("passes reply-to, tags, locale and a pinned template version", async () => {
+    const m = mockFetch(ok({ id: "e" }));
+    const h = harness({ fetch: m.fn, env });
+    expect(await h.run([...base, "--reply-to", "help@acme.xyz", "--tag", "app=web", "--locale", "en-GB", "--template", "otp-brand", "--template-version", "2", "--var", "color=red"])).toBe(0);
+    expect(m.calls[0].body).toMatchObject({
+      reply_to: "help@acme.xyz", tags: [{ name: "app", value: "web" }], locale: "en-GB",
+      template: { id: "otp-brand", version: 2, variables: { color: "red" } },
+    });
   });
 
   it("--dry-run masks the code", async () => {
