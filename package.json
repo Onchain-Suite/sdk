@@ -33,16 +33,21 @@
     "public",
     "README.md"
   ],
+  "workspaces": [
+    "packages/cli",
+    "packages/mcp"
+  ],
   "sideEffects": false,
   "scripts": {
-    "build": "npm run build:esm && npm run build:iife",
+    "build": "npm run build:esm && npm run build:iife && npm run build --workspaces --if-present",
     "build:esm": "tsc -p tsconfig.json",
     "build:iife": "esbuild src/browser.ts --bundle --format=iife --platform=browser --target=es2020 --minify --legal-comments=none --outfile=dist/inapp.js",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit && npm run typecheck --workspaces --if-present",
+    "test": "vitest run && npm test --workspaces --if-present",
     "test:watch": "vitest",
     "size": "npm pack --dry-run",
-    "prepublishOnly": "npm run build && npm test"
+    "prepublishOnly": "npm run build && npm test",
+    "test:sdk": "vitest run"
   },
   "keywords": [
     "onchainsuite",
