@@ -165,6 +165,34 @@ Retention settings and template test sends are deliberately not tools: retention
 is a workspace decision for a person (use the CLI or the dashboard), and test
 sends are dashboard-only.
 
+## Hosted server (OAuth, no API key)
+
+`onchainsuite-mcp-http` is the server behind `https://mcp.onchainsuite.com/mcp`:
+MCP over streamable HTTP, signed in with OAuth 2.1 instead of a key. An app
+(Claude, ChatGPT, Cursor…) connects, the member signs in to OnchainSuite, picks
+one workspace and ticks what the app may do (view is on by default; create and
+edit, and send, are opt-in). The app then holds a 15-minute access token that
+this server checks and forwards to the dashboard API, which applies those
+scopes, the workspace and the member's role on every call.
+
+Only the dashboard tools are offered (`find_operations`, `describe_operation`,
+`run_read_operation`, `run_write_operation`, `run_send_operation`). The email
+tools need an API key and stay in the stdio server.
+
+```bash
+docker build -f Dockerfile.mcp -t onchainsuite-mcp .
+docker run -p 8080:8080 \
+  -e MCP_RESOURCE_URL=https://mcp.onchainsuite.com/mcp \
+  -e MCP_AUTH_ISSUER=https://api.onchainsuite.com/api/v1/auth \
+  -e ONCHAINSUITE_BASE_URL=https://api.onchainsuite.com/api/v1 \
+  onchainsuite-mcp
+```
+
+`MCP_RESOURCE_URL` must equal the backend's `MCP_RESOURCE_URL`, and the
+backend needs `MCP_OAUTH_ENABLED=true`. It serves
+`/.well-known/oauth-protected-resource` and `/healthz`. It is stateless except
+for send confirmations, which live in memory: run one instance for now.
+
 ## Not yet
 
 `send_to_wallet` and `check_sending_ready` from the plan: `send_email` already
