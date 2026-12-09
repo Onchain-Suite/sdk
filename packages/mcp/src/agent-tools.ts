@@ -26,9 +26,25 @@ const callArgs = {
   body: z.unknown().optional().describe("JSON request body; describe_operation shows its schema"),
 };
 
-export function registerAgentTools(server: McpServer, client: OnchainSuiteServer): void {
+/** Send previews awaiting their confirmed second call, by confirm token. */
+export type PendingSends = Map<string, { name: string; args: string; expires: number }>;
+
+export interface AgentToolOptions {
+  /**
+   * Where send previews wait for confirmation. The stdio server keeps one per
+   * process; the hosted server builds a server per HTTP request, so it passes
+   * the same map for every request of one connection.
+   */
+  pending?: PendingSends;
+}
+
+export function registerAgentTools(
+  server: McpServer,
+  client: OnchainSuiteServer,
+  options: AgentToolOptions = {},
+): void {
   const api = client.agent;
-  const pending = new Map<string, { name: string; args: string; expires: number }>();
+  const pending: PendingSends = options.pending ?? new Map();
 
   const brief = (o: AgentOperation) => ({
     name: o.name,

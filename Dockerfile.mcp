@@ -1,0 +1,23 @@
+# Hosted MCP server (mcp.onchainsuite.com). Build from the repo root:
+#   docker build -f Dockerfile.mcp -t onchainsuite-mcp .
+# The bundle inlines the SDK source from this commit; only the MCP package's
+# own runtime dependencies are installed in the final image.
+FROM node:22-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY packages/mcp/package.json packages/mcp/
+COPY packages/cli/package.json packages/cli/
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY . .
+RUN npm run build -w packages/mcp
+
+FROM node:22-alpine
+WORKDIR /app
+ENV NODE_ENV=production PORT=8080
+COPY packages/mcp/package.json ./
+RUN npm install --omit=dev --ignore-scripts --no-audit --no-fund
+COPY --from=build /app/packages/mcp/dist ./dist
+USER node
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1
+CMD ["node", "dist/http.js"]
