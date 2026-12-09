@@ -16,6 +16,13 @@ describe("agent API client", () => {
     }
   });
 
+  it("names keep whole words after stripping the area (regression: egments, tats)", () => {
+    const names = AGENT_CATALOG.operations.map((o) => o.name);
+    expect(names).toContain("intelligence.segments-generate-rules");
+    expect(names).toContain("campaigns.stats-summary");
+    expect(names.filter((n) => /\.(egments|tats)-/.test(n))).toEqual([]);
+  });
+
   it("only campaigns, automations and audience have send operations", () => {
     const sendAreas = new Set(AGENT_CATALOG.operations.filter((o) => o.level === "send").map((o) => o.area));
     expect([...sendAreas].sort()).toEqual(["audience", "automations", "campaigns"]);
