@@ -4,6 +4,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import { registerAgentTools, type PendingSends } from "./agent-tools.js";
 import { OnchainSuiteServer } from "./sdk.js";
+import { registerTaskTools } from "./task-tools.js";
 import { VERSION } from "./server.js";
 
 /**
@@ -178,7 +179,9 @@ export function createHostedServer(client: OnchainSuiteServer, pending: PendingS
       instructions:
         "OnchainSuite dashboard: campaigns, automations, audience, forms, intelligence, analytics, templates. " +
         "You act as the member who connected you, in the one workspace they chose, with the scopes they approved. " +
-        "Start with find_operations, then describe_operation, then the run_* tool for the operation's level. " +
+        "For common jobs use the task tools: find_audience, draft_campaign, explain_performance, recommend_next, " +
+        "launch_campaign. For anything else, find_operations, then describe_operation, then the run_* tool for the " +
+        "operation's level. " +
         "Reads are safe. Writes change workspace data: say what you will change first. " +
         "Sends reach real people: run_send_operation returns a preview and a confirm_token; show the preview to the user " +
         "and only call again with the token after they agree. A 403 AGENT_SCOPE_REQUIRED means the member did not " +
@@ -186,6 +189,7 @@ export function createHostedServer(client: OnchainSuiteServer, pending: PendingS
     },
   );
   registerAgentTools(server, client, { pending });
+  registerTaskTools(server, client, { pending });
   return server;
 }
 

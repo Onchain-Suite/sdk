@@ -117,6 +117,21 @@ An API error comes back as a tool result with `isError: true` and
 `{ "error": { "code", "message", "status", "details", "request_id", "retry_after", "hint"? } }`,
 so the model can see why and correct the call.
 
+## Task tools
+
+The jobs members ask for most, each one fixed chain of dashboard calls:
+
+| Tool | Does | Level |
+|---|---|---|
+| `find_audience` | Plain description of people → segment rules → how many match and how many email/push can reach. Saves nothing. | read |
+| `draft_campaign` | Content + audience (a segment, rules from `find_audience`, or everyone) → a DRAFT campaign, its recipient estimate and pre-send check. Sends nothing. | write |
+| `explain_performance` | One campaign's delivery and engagement against the median of the workspace's recent sends, with bounce and complaint flags. | read |
+| `recommend_next` | The workspace's retention recommendations (cohort, size, template, play) and latest insight. | read |
+| `launch_campaign` | Pre-send check → preview + `confirm_token` → launch on the second call, acknowledging the warnings shown. A block stops it; a new warning means a new preview. | send |
+
+Numbers come from the API unchanged. A rate that cannot be measured yet
+(nothing delivered) is `null`, not 0. Rates are percentages.
+
 ## Dashboard operations (campaigns, automations, audience, forms, intelligence)
 
 Five more tools reach the rest of the product: everything the backend opens to
