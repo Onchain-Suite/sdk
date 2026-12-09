@@ -1,6 +1,9 @@
-export const VERSION = "0.1.0";
+// Set from package.json at build (esbuild --define), so a release's --version
+// and MCP server version always match what npm installed.
+declare const __PKG_VERSION__: string | undefined;
+export const VERSION = typeof __PKG_VERSION__ === "string" ? __PKG_VERSION__ : "0.0.0-dev";
 
-export const HELP = `onchainsuite: the OnchainSuite transactional Email API from your terminal
+export const HELP = `onchainsuite: OnchainSuite from your terminal (transactional email and the dashboard API)
 
 Usage: onchainsuite <command> [flags]
 
@@ -44,6 +47,17 @@ Templates
 Settings (retention)
   settings get
   settings set                [--body-retention-days 1-30] [--log-retention-days 30-365]
+
+Dashboard (needs a key with agent scopes, e.g. campaigns:write, audience:read)
+  ops                         List operations  [--area a] [--level read|write|send] [--search words]
+  ops describe <name>         Parameters and body schema of one operation
+  <area> <operation> [ids]    Run one; area is campaigns, automations, audience, forms, intelligence, analytics
+  run <area.operation> [ids]  Same, for any area (templates.*, settings.* too)
+                              [--param k=v ...] [--query k=v ...] [--body json | --body-file f|-]
+                              [--idempotency-key k] [--dry-run] [--yes]
+                              Send operations (launch, schedule, publish) and deletes need --yes.
+  e.g. onchainsuite campaigns list-campaigns --query limit=20
+       onchainsuite campaigns launch-campaign cmp_1 --body '{}' --dry-run
 
 Global flags
   --json                      Machine-readable output; errors as JSON on stderr

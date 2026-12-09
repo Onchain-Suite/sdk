@@ -1,8 +1,12 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { OnchainSuiteServer, type ServerClientOptions } from "./sdk.js";
+import { registerAgentTools } from "./agent-tools.js";
 import { registerTools } from "./tools.js";
 
-export const VERSION = "0.1.0";
+// Set from package.json at build (esbuild --define), so a release's --version
+// and MCP server version always match what npm installed.
+declare const __PKG_VERSION__: string | undefined;
+export const VERSION = typeof __PKG_VERSION__ === "string" ? __PKG_VERSION__ : "0.0.0-dev";
 
 export interface CreateServerOptions {
   apiKey: string;
@@ -10,13 +14,15 @@ export interface CreateServerOptions {
 }
 
 export function createServer({ apiKey, client: clientOptions }: CreateServerOptions): McpServer {
-  const client = new OnchainSuiteServer(apiKey, clientOptions);
+  const client = new OnchainSuiteServer(apiKey, { agentClient: "onchainsuite-mcp", ...clientOptions });
   const environment = apiKey.startsWith("sk_live_") ? "live" : "test";
   const server = new McpServer(
     { name: "onchainsuite", version: VERSION },
     {
       instructions:
-        "OnchainSuite transactional email. Tools marked WRITE send mail or change what live mail renders; " +
+        "OnchainSuite: transactional email, plus the dashboard API (campaigns, automations, audience, forms, " +
+        "intelligence, analytics) through find_operations, describe_operation and the run_* tools. " +
+        "Tools marked WRITE send mail or change workspace data; " +
         "confirm recipients and content with the user before calling them. " +
         "Pass idempotency_key on every send so a retried call cannot send twice. " +
         "Use validate_template before publish_template. " +
@@ -26,5 +32,6 @@ export function createServer({ apiKey, client: clientOptions }: CreateServerOpti
     },
   );
   registerTools(server, { client, environment });
+  registerAgentTools(server, client);
   return server;
 }

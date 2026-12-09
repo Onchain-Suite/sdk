@@ -28,7 +28,7 @@
     "otp"
   ],
   "scripts": {
-    "build": "esbuild src/bin.ts --bundle --platform=node --format=esm --target=node18 --packages=external --outfile=dist/server.js --banner:js='#!/usr/bin/env node' && chmod +x dist/server.js",
+    "build": "esbuild src/bin.ts --bundle --define:__PKG_VERSION__=\\\"$npm_package_version\\\" --platform=node --format=esm --target=node18 --packages=external --outfile=dist/server.js --banner:js='#!/usr/bin/env node' && chmod +x dist/server.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "prepublishOnly": "npm run build && npm test"

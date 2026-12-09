@@ -37,10 +37,16 @@ export interface ServerClientOptions {
   timeoutMs?: number;
   /** A custom `fetch` (tests, proxies, older runtimes). Defaults to the global one. */
   fetch?: FetchLike;
+  /**
+   * Names the agent or tool driving the client (e.g. "claude-desktop"), sent
+   * as `X-Agent-Client` on agent-API calls and shown in the workspace's agent
+   * activity log.
+   */
+  agentClient?: string;
 }
 
 export interface RequestOptions {
-  method: "GET" | "POST" | "PATCH" | "DELETE";
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: string;
   query?: Record<string, string | number | undefined>;
   body?: unknown;
@@ -49,6 +55,8 @@ export interface RequestOptions {
   safeToRepeat?: boolean;
   /** API error codes that mean "nothing happened, try again" for this call (e.g. a lost race). */
   retryOnCodes?: string[];
+  /** Extra headers (e.g. `X-Agent-Client`). */
+  headers?: Record<string, string>;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -100,6 +108,7 @@ export class HttpClient {
     };
     if (opts.body !== undefined) headers["Content-Type"] = "application/json";
     if (opts.idempotencyKey) headers["Idempotency-Key"] = opts.idempotencyKey;
+    if (opts.headers) Object.assign(headers, opts.headers);
     const body = opts.body === undefined ? undefined : JSON.stringify(opts.body);
     const ambiguousIsRetryable =
       opts.method !== "POST" || Boolean(opts.idempotencyKey) || Boolean(opts.safeToRepeat);

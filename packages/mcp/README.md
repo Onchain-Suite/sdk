@@ -117,6 +117,31 @@ An API error comes back as a tool result with `isError: true` and
 `{ "error": { "code", "message", "status", "details", "request_id", "retry_after", "hint"? } }`,
 so the model can see why and correct the call.
 
+## Dashboard operations (campaigns, automations, audience, forms, intelligence)
+
+Five more tools reach the rest of the product: everything the backend opens to
+agent keys, about 300 operations, generated from the backend's own route list.
+They are five tools, not 300, so they fit a model's context and every client's
+tool limit.
+
+| Tool | Kind | What it does |
+| --- | --- | --- |
+| `find_operations` | read-only | Search by `area`, `level` (`read`/`write`/`send`) and words. |
+| `describe_operation` | read-only | One operation's path, query, body schema and level. |
+| `run_read_operation` | read-only | Run a `read` operation: lists, reports, previews, intelligence queries. |
+| `run_write_operation` | **WRITE** | Run a `write` operation: create, update, delete, duplicate, import, tag. Sends nothing. |
+| `run_send_operation` | **WRITE, reaches people** | Run a `send` operation: launch, schedule or resume a campaign, publish an automation, test sends. Two calls: the first returns a preview and a `confirm_token`, the second (same arguments plus the token) runs it. |
+
+These need a key **with agent scopes**, created in **Settings → API keys**
+with an area and level per scope, e.g. `campaigns:write`, `audience:read`,
+`intelligence:read`. The key acts as the member who created it, in that one
+workspace, and stops working if that member leaves. `write` includes `read`;
+`send` is granted separately and never implied. Test keys can only read.
+Billing, members, API keys and exports are never reachable this way.
+
+The workspace must have agent access turned on (the API answers
+`API keys are not accepted on this route` until it is).
+
 ## Examples to try
 
 With a test key in place, ask your agent:
