@@ -3776,7 +3776,7 @@ export const CATALOG: AgentCatalog = {
    "handler": "analyticsOverview"
   },
   {
-   "name": "campaigns.tats-summary",
+   "name": "campaigns.stats-summary",
    "area": "campaigns",
    "level": "read",
    "method": "GET",
@@ -3789,7 +3789,7 @@ export const CATALOG: AgentCatalog = {
    "handler": "summary"
   },
   {
-   "name": "campaigns.tats-time-series",
+   "name": "campaigns.stats-time-series",
    "area": "campaigns",
    "level": "read",
    "method": "GET",
@@ -5557,7 +5557,7 @@ export const CATALOG: AgentCatalog = {
    "handler": "schema"
   },
   {
-   "name": "intelligence.egments-list",
+   "name": "intelligence.segments-list",
    "area": "intelligence",
    "level": "read",
    "method": "GET",
@@ -5599,7 +5599,7 @@ export const CATALOG: AgentCatalog = {
    "handler": "list"
   },
   {
-   "name": "intelligence.egments-create",
+   "name": "intelligence.segments-create",
    "area": "intelligence",
    "level": "write",
    "method": "POST",
@@ -5612,7 +5612,7 @@ export const CATALOG: AgentCatalog = {
    "handler": "create"
   },
   {
-   "name": "intelligence.egments-del",
+   "name": "intelligence.segments-del",
    "area": "intelligence",
    "level": "write",
    "method": "DELETE",
@@ -5629,7 +5629,7 @@ export const CATALOG: AgentCatalog = {
    "handler": "del"
   },
   {
-   "name": "intelligence.egments-get",
+   "name": "intelligence.segments-get",
    "area": "intelligence",
    "level": "read",
    "method": "GET",
@@ -5646,7 +5646,7 @@ export const CATALOG: AgentCatalog = {
    "handler": "get"
   },
   {
-   "name": "intelligence.egments-update",
+   "name": "intelligence.segments-update",
    "area": "intelligence",
    "level": "write",
    "method": "PUT",
@@ -5663,7 +5663,7 @@ export const CATALOG: AgentCatalog = {
    "handler": "update"
   },
   {
-   "name": "intelligence.egments-profiles",
+   "name": "intelligence.segments-profiles",
    "area": "intelligence",
    "level": "read",
    "method": "GET",
@@ -5695,7 +5695,7 @@ export const CATALOG: AgentCatalog = {
    "handler": "profiles"
   },
   {
-   "name": "intelligence.egments-refresh",
+   "name": "intelligence.segments-refresh",
    "area": "intelligence",
    "level": "write",
    "method": "POST",
@@ -5712,7 +5712,7 @@ export const CATALOG: AgentCatalog = {
    "handler": "refresh"
   },
   {
-   "name": "intelligence.egments-use",
+   "name": "intelligence.segments-use",
    "area": "intelligence",
    "level": "write",
    "method": "POST",
@@ -5729,7 +5729,7 @@ export const CATALOG: AgentCatalog = {
    "handler": "use"
   },
   {
-   "name": "intelligence.egments-generate-rules",
+   "name": "intelligence.segments-generate-rules",
    "area": "intelligence",
    "level": "read",
    "method": "POST",
@@ -5745,7 +5745,7 @@ export const CATALOG: AgentCatalog = {
    "handler": "generateRules"
   },
   {
-   "name": "intelligence.egments-import-from-query",
+   "name": "intelligence.segments-import-from-query",
    "area": "intelligence",
    "level": "write",
    "method": "POST",
@@ -5758,7 +5758,7 @@ export const CATALOG: AgentCatalog = {
    "handler": "importFromQuery"
   },
   {
-   "name": "intelligence.egments-metrics",
+   "name": "intelligence.segments-metrics",
    "area": "intelligence",
    "level": "read",
    "method": "GET",
@@ -5771,7 +5771,7 @@ export const CATALOG: AgentCatalog = {
    "handler": "metrics"
   },
   {
-   "name": "intelligence.egments-preview",
+   "name": "intelligence.segments-preview",
    "area": "intelligence",
    "level": "read",
    "method": "POST",

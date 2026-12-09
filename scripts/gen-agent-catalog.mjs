@@ -52,7 +52,12 @@ const kebab = (s) =>
 function stem(controller, area) {
   let s = controller.replace(/Controller$/, "");
   const areaWord = area.replace(/s$/, "");
-  s = s.replace(new RegExp(`^${areaWord}s?`, "i"), "");
+  // Strip the area's own word only as a whole word: "IntelligenceSegments"
+  // → "Segments", never "egments". Words are split on capitals first.
+  const words = s.match(/[A-Z][a-z0-9]*|[a-z0-9]+/g) ?? [];
+  const first = (words[0] ?? "").toLowerCase();
+  if (first === areaWord || first === `${areaWord}s`) words.shift();
+  s = words.join("");
   return kebab(s);
 }
 
