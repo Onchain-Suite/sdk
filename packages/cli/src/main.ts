@@ -1,5 +1,6 @@
 import { login, logout, whoami } from "./commands/auth.js";
 import { emails } from "./commands/emails.js";
+import { areaOp, OP_AREAS, ops, runOp } from "./commands/ops.js";
 import { otp } from "./commands/otp.js";
 import { settings } from "./commands/settings.js";
 import { templates } from "./commands/templates.js";
@@ -50,7 +51,17 @@ export async function run(argv: string[], ctx: Ctx): Promise<number> {
       case "settings":
         await settings(ctx, sub, rest);
         break;
+      case "ops":
+        await ops(ctx, argv.slice(1));
+        break;
+      case "run":
+        await runOp(ctx, argv.slice(1));
+        break;
       default:
+        if ((OP_AREAS as readonly string[]).includes(cmd)) {
+          await areaOp(ctx, cmd, sub, rest);
+          break;
+        }
         throw new UsageError(`unknown command: ${cmd}`);
     }
     return 0;

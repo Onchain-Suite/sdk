@@ -48,6 +48,7 @@ describe("tool list", () => {
       [
         "cancel_email", "create_template", "get_email", "get_template", "list_emails", "list_templates",
         "publish_template", "send_email", "send_otp", "update_template", "validate_template",
+        "find_operations", "describe_operation", "run_read_operation", "run_write_operation", "run_send_operation",
       ].sort(),
     );
   });
@@ -55,7 +56,10 @@ describe("tool list", () => {
   it("labels every write in its title, description and annotations, and every read as read-only", async () => {
     const c = await connect(mockFetch().fn);
     const { tools } = await c.listTools();
-    const writes = ["send_email", "send_otp", "cancel_email", "create_template", "update_template", "publish_template"];
+    const writes = [
+      "send_email", "send_otp", "cancel_email", "create_template", "update_template", "publish_template",
+      "run_write_operation", "run_send_operation",
+    ];
     for (const t of tools) {
       if (writes.includes(t.name)) {
         expect(t.title, t.name).toMatch(/^WRITE/);

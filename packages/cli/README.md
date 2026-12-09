@@ -194,6 +194,27 @@ onchainsuite emails cancel em_123       # a scheduled email
 onchainsuite emails reschedule em_123 --at 2026-12-04T09:00:00Z
 ```
 
+## The dashboard API
+
+Campaigns, automations, audience, forms, intelligence and analytics, from the
+same generated catalog as the MCP server. Needs a key with agent scopes
+(`campaigns:write`, `audience:read`, …; see the MCP README).
+
+```bash
+onchainsuite ops --area campaigns --level send         # what can I run?
+onchainsuite ops describe campaigns.create-campaign    # parameters and body
+onchainsuite campaigns list-campaigns --query limit=20
+onchainsuite campaigns get-campaign cmp_123            # positionals fill path parameters
+onchainsuite run forms.create --body-file form.json    # any area, by full name
+onchainsuite campaigns launch-campaign cmp_123 --body '{}' --dry-run
+onchainsuite campaigns launch-campaign cmp_123 --body '{}' --yes
+```
+
+Send operations (launch, schedule, resume, publish, test sends) and deletes
+refuse to run without `--yes`; `--dry-run` prints the exact request instead.
+`templates.*` and `settings.*` dashboard operations go through `run`, because
+`templates` and `settings` are the transactional-email commands.
+
 ## Scripts and CI
 
 - `--json` prints the API's data as JSON on stdout. Errors go to stderr, as

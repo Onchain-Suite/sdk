@@ -41,5 +41,5 @@ export async function resolveKey(ctx: Ctx, v: Values): Promise<ResolvedKey> {
 
 export async function makeClient(ctx: Ctx, v: Values): Promise<OnchainSuiteServer> {
   const { apiKey, baseUrl } = await resolveKey(ctx, v);
-  return new OnchainSuiteServer(apiKey, { baseUrl, fetch: ctx.fetch });
+  return new OnchainSuiteServer(apiKey, { baseUrl, fetch: ctx.fetch, agentClient: "onchainsuite-cli" });
 }

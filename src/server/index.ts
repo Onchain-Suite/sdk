@@ -5,11 +5,20 @@
  * build (`@onchainsuite/sdk`, `inapp.js`), so a secret-key client cannot end
  * up in a page bundle by accident.
  */
+import { AgentApi } from "./agent-api/index.js";
 import { Emails } from "./emails.js";
 import { HttpClient, type ServerClientOptions } from "./http.js";
 import { Settings } from "./settings.js";
 import { Templates } from "./templates.js";
 
+export { AgentApi, AGENT_CATALOG } from "./agent-api/index.js";
+export type {
+  AgentArea,
+  AgentLevel,
+  AgentOperation,
+  AgentCatalog,
+  AgentCallArgs,
+} from "./agent-api/index.js";
 export { Emails } from "./emails.js";
 export { Templates } from "./templates.js";
 export { Settings } from "./settings.js";
@@ -51,6 +60,8 @@ export class OnchainSuiteServer {
   readonly emails: Emails;
   readonly templates: Templates;
   readonly settings: Settings;
+  /** The dashboard API for agent keys: campaigns, automations, audience, forms, intelligence… */
+  readonly agent: AgentApi;
 
   /**
    * @param apiKey a secret key (`sk_live_…` / `sk_test_…`). Defaults to the
@@ -74,6 +85,7 @@ export class OnchainSuiteServer {
     this.emails = new Emails(http);
     this.templates = new Templates(http);
     this.settings = new Settings(http);
+    this.agent = new AgentApi(http, options.agentClient);
   }
 }
 

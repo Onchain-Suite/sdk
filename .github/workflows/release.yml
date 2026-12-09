@@ -68,23 +68,38 @@ jobs:
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      # The SDK, the CLI (@onchainsuite/cli) and the MCP server (@onchainsuite/mcp)
+      # release together at ONE version: the CLI and MCP bundle the SDK from this
+      # commit, so their version says exactly which SDK (and which agent catalog)
+      # they speak.
       - name: Bump version
         id: v
         run: |
           if [ "${{ inputs.release_type }}" = "beta" ]; then
-            npm version prerelease --preid=beta -m "release: v%s"
+            npm version prerelease --preid=beta --no-git-tag-version
             echo "dist_tag=beta" >> "$GITHUB_OUTPUT"
           else
-            npm version "${{ inputs.release_type }}" -m "release: v%s"
+            npm version "${{ inputs.release_type }}" --no-git-tag-version
             echo "dist_tag=latest" >> "$GITHUB_OUTPUT"
           fi
-          echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+          VERSION="$(node -p "require('./package.json').version")"
+          npm version "$VERSION" --workspaces --no-git-tag-version --allow-same-version
+          git add package.json package-lock.json packages/*/package.json
+          git commit -m "release: v$VERSION"
+          git tag "v$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       # Publish via npm Trusted Publishing (OIDC) — no NPM_TOKEN. The id-token
       # permission (above) lets npm exchange a GitHub OIDC token for a short-lived
       # publish credential, and it attaches build provenance automatically. Requires
       # the Trusted Publisher to be configured on npmjs.com (see header + README).
       - name: Publish to npm (Trusted Publishing / OIDC)
         run: npm publish --access public --tag "${{ steps.v.outputs.dist_tag }}"
+      # The CLI and MCP server: each needs its own Trusted Publisher on npmjs.com
+      # (same repo + workflow). Rebuilt after the bump so --version is right.
+      - name: Publish CLI and MCP server to npm
+        run: |
+          npm run build --workspaces
+          npm publish --workspaces --access public --tag "${{ steps.v.outputs.dist_tag }}"
       # Push the version commit + tag IMMEDIATELY after publish, before the CDN step.
       # npm publish is irreversible, so main's version must advance the moment it
       # succeeds — otherwise a failure in a LATER step leaves main un-bumped and the

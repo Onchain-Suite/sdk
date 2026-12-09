@@ -291,7 +291,8 @@ export async function call(fn: () => Promise<unknown>): Promise<CallToolResult> 
 function hint(e: OnchainSuiteError): string | undefined {
   switch (e.code) {
     case "FORBIDDEN":
-      return "This key's scope does not allow the call. send_only keys can send and read but not write templates.";
+      return "This key's scope does not allow the call. send_only keys can send and read but not write templates. " +
+        "Dashboard operations need agent scopes on the key (details.required names the one missing).";
     case "TEMPLATE_NOT_PUBLISHED":
       return "Publish the template (publish_template) before sending with it.";
     case "TEMPLATE_VARIABLE_MISSING":
