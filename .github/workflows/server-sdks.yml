@@ -76,7 +76,7 @@ jobs:
         with:
           ruby-version: ${{ matrix.ruby }}
       # webrick left the default gems in Ruby 3.0; the local-server test needs it.
-      - run: gem install webrick minitest --no-document
+      - run: gem install webrick --no-document
       - run: ruby -Ilib -Itest test/run_all.rb
 
   rust:
