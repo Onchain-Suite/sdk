@@ -253,6 +253,55 @@ useEffect(() => {
 }, []);
 ```
 
+## Users without wallets (web2 apps)
+
+Address a logged-in user by **your own user ID**. Your server proves who the
+user is by signing a short-lived token; OnchainSuite stores only a keyed hash
+of the ID.
+
+**1. Create the user signing secret** under Settings › In-app › Users without
+wallets (one per environment, `uis_live_…` / `uis_test_…`). Keep it on your
+server, next to your secret API key.
+
+**2. Sign a token at login** (server):
+
+```ts
+import { createUserToken } from "@onchainsuite/sdk/server";
+
+const userToken = await createUserToken(user.id, process.env.ONCHAINSUITE_USER_SIGNING_SECRET!);
+// HS256 JWT, sub = user.id, 1 hour by default ({ expiresIn } up to 30 days)
+```
+
+Any JWT library works too: HS256, `sub` = the user ID, `exp` required.
+
+**3. Identify in the page**, and reset on logout:
+
+```ts
+const os = new OnchainSuite("pk_live_xxx");
+await os.identify({ userId: user.id, userToken });
+// on logout: turns off this browser's OS notifications for the user too
+await os.reset();
+```
+
+**4. Optional: events and traits from your server**, so segments and journeys
+can target the user:
+
+```ts
+import { OnchainSuiteServer } from "@onchainsuite/sdk/server";
+const onchainsuite = new OnchainSuiteServer(); // ONCHAINSUITE_API_KEY
+
+await onchainsuite.inapp.track(user.id, "plan_upgraded", { traits: { plan: "pro" } });
+await onchainsuite.inapp.setTraits(user.id, { country: "NG", trial: null }); // null removes
+await onchainsuite.inapp.setSubscription(user.id, false); // the user opted out
+await onchainsuite.inapp.push({ userId: user.id, title: "Welcome", body: "Glad you are here." });
+await onchainsuite.inapp.eraseUser(user.id); // GDPR / CCPA: everything, cannot be undone
+```
+
+Traits and payloads must not carry personal data: email, phone, name and
+address fields (and email or phone values) are refused with
+`PERSONAL_IDENTIFIER_REJECTED`. An `sk_test_` key validates every call and
+writes nothing.
+
 ## Send a notification (from your backend)
 
 Sending is a server-to-server call authenticated with your **secret** key
@@ -733,6 +782,8 @@ In-App**.
 ### Methods
 
 - `start(walletAddress?) → Promise<void>` — auth + start receiving.
+- `identify({ userId, userToken }) → Promise<void>` — sign in a user without a wallet (see **Users without wallets**).
+- `reset() → Promise<void>` — log out: turn off OS notifications for this browser, disconnect, forget the user.
 - `stop()` — disconnect + clear toasts.
 - `on(event, cb) → unsubscribe` — `"notification" | "connected" | "disconnected" | "error"`.
 - `report(notification, type)` — `"delivered" | "viewed" | "dismissed" | "clicked"`.

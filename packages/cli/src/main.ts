@@ -1,5 +1,6 @@
 import { login, logout, whoami } from "./commands/auth.js";
 import { emails } from "./commands/emails.js";
+import { inapp } from "./commands/inapp.js";
 import { areaOp, OP_AREAS, ops, runOp } from "./commands/ops.js";
 import { otp } from "./commands/otp.js";
 import { settings } from "./commands/settings.js";
@@ -50,6 +51,9 @@ export async function run(argv: string[], ctx: Ctx): Promise<number> {
         break;
       case "settings":
         await settings(ctx, sub, rest);
+        break;
+      case "inapp":
+        await inapp(ctx, sub, rest);
         break;
       case "ops":
         await ops(ctx, argv.slice(1));

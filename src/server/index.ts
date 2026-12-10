@@ -8,6 +8,7 @@
 import { AgentApi } from "./agent-api/index.js";
 import { Emails } from "./emails.js";
 import { HttpClient, type ServerClientOptions } from "./http.js";
+import { InApp } from "./inapp.js";
 import { Settings } from "./settings.js";
 import { Templates } from "./templates.js";
 
@@ -22,6 +23,14 @@ export type {
 export { Emails } from "./emails.js";
 export { Templates } from "./templates.js";
 export { Settings } from "./settings.js";
+export { InApp, createUserToken } from "./inapp.js";
+export type {
+  InAppPushParams,
+  InAppTraitValue,
+  TrackEventOptions,
+  TrackEventResult,
+  UserTokenOptions,
+} from "./inapp.js";
 export { checkOtp } from "./otp.js";
 export { OnchainSuiteError } from "./error-base.js";
 export type { OnchainSuiteErrorInit } from "./error-base.js";
@@ -60,6 +69,8 @@ export class OnchainSuiteServer {
   readonly emails: Emails;
   readonly templates: Templates;
   readonly settings: Settings;
+  /** In-app for web2 users: events, traits, opt-out, erasure and push by user ID. */
+  readonly inapp: InApp;
   /** The dashboard API for agent keys: campaigns, automations, audience, forms, intelligence… */
   readonly agent: AgentApi;
 
@@ -85,6 +96,7 @@ export class OnchainSuiteServer {
     this.emails = new Emails(http);
     this.templates = new Templates(http);
     this.settings = new Settings(http);
+    this.inapp = new InApp(http);
     this.agent = new AgentApi(http, options.agentClient);
   }
 }

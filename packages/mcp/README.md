@@ -132,6 +132,19 @@ The jobs members ask for most, each one fixed chain of dashboard calls:
 Numbers come from the API unchanged. A rate that cannot be measured yet
 (nothing delivered) is `null`, not 0. Rates are percentages.
 
+## In-app for users without wallets
+
+Addressed by your app's own user ID (stored only as a keyed hash). API-key
+(stdio) server only.
+
+| Tool | Kind | What it does |
+| --- | --- | --- |
+| `track_event` | **WRITE** | Record an event for a user; matching journeys start. Optional non-personal `traits`, `payload`, `idempotency_key`. |
+| `set_user_traits` | **WRITE** | Merge traits (`null` removes one). Email, phone, name and address are refused. |
+| `set_user_subscription` | **WRITE** | `subscribed: false` opts the user out of in-app messages. |
+| `send_inapp` | **WRITE, reaches a person** | One message to a `user_id` or `wallet_address`. Two calls: preview + `confirm_token`, then send. |
+| `erase_user` | **WRITE, destructive** | Erase everything held for the user. Two calls, like `send_inapp`. |
+
 ## Dashboard operations (campaigns, automations, audience, forms, intelligence)
 
 Five more tools reach the rest of the product: everything the backend opens to

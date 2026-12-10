@@ -184,6 +184,20 @@ One-time-code bodies always go after 24 hours.
 Sending a template test to a teammate is a dashboard-only action (no API key
 can do it), so the CLI does not have it.
 
+## In-app for users without wallets
+
+By your own user ID. Traits are sent as text and typed by the API.
+
+```bash
+onchainsuite inapp track user_123 plan_upgraded --trait plan=pro --payload '{"seats":5}'
+onchainsuite inapp traits user_123 --trait country=NG --unset trial
+onchainsuite inapp unsubscribe user_123          # inapp resubscribe undoes it
+onchainsuite inapp push --user user_123 --title "Welcome" --body "Glad you are here." --dry-run
+onchainsuite inapp push --user user_123 --title "Welcome" --body "Glad you are here." --yes
+onchainsuite inapp erase user_123 --yes          # GDPR / CCPA; cannot be undone
+onchainsuite inapp token user_123 --secret uis_test_…   # sign a user token locally, for testing identify()
+```
+
 ## Read the log
 
 ```bash
