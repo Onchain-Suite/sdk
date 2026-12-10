@@ -1,4 +1,4 @@
-import type { PushRegistration, PushStatus } from "./types";
+import type { PushRegistration, PushStatus } from "./types.js";
 
 /**
  * Web push registration.
@@ -38,8 +38,12 @@ function urlBase64ToUint8Array(base64: string): BufferSource {
 
 /** Whether this browser can do web push at all. */
 export function isPushSupported(): boolean {
+  // React Native defines `window` (and sometimes `navigator`) but has no
+  // service worker, PushManager or Notification: every check must be guarded.
   return (
     typeof window !== "undefined" &&
+    typeof navigator !== "undefined" &&
+    navigator !== null &&
     "serviceWorker" in navigator &&
     "PushManager" in window &&
     "Notification" in window

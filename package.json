@@ -39,7 +39,8 @@
   ],
   "workspaces": [
     "packages/cli",
-    "packages/mcp"
+    "packages/mcp",
+    "packages/react-native"
   ],
   "sideEffects": false,
   "scripts": {

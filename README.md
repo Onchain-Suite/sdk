@@ -99,6 +99,9 @@ a notification and lands on your page does not see it twice.
 Native OS notifications on iOS and Android. Same backend, same analytics, same
 `deliveryId` dedupe as web.
 
+For in-app messages inside a React Native or Expo app (a provider and hooks,
+your own UI), see [`@onchainsuite/react-native`](packages/react-native/README.md).
+
 ### Why you fetch the token, not us
 
 Getting an APNs or FCM token needs native code, and your app already has an

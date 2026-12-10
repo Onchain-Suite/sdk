@@ -3,7 +3,7 @@ import {
   isPushSupported,
   subscribeToPush,
   unsubscribeFromPush,
-} from "./push";
+} from "./push.js";
 import { createToastRenderer, type ToastRenderer } from "./renderer.js";
 import { resolveInjectedEvmProvider } from "./eip6963.js";
 import {
@@ -414,16 +414,10 @@ export class OnchainSuite {
     subject: { walletAddress: string } | { userId: string }
   ): Promise<void> {
     const io = await this.resolveIo();
-    let origin =
-      this.base || (typeof location !== "undefined" ? location.origin : "");
-    let path = WS_PATH;
-    try {
-      const u = new URL(wsUrl, origin || undefined);
-      origin = u.origin;
-      path = u.pathname;
-    } catch {
-      /* fall back to base + WS_PATH */
-    }
+    const fallbackOrigin =
+      this.base ||
+      (typeof location !== "undefined" && location?.origin ? location.origin : "");
+    const { origin, path } = splitWsUrl(wsUrl, fallbackOrigin);
 
     const socket = io(origin, {
       path,
@@ -435,6 +429,10 @@ export class OnchainSuite {
       reconnectionDelayMax: 15000,
       randomizationFactor: 0.5,
       withCredentials: true,
+      // Sent on the WebSocket handshake where the platform allows it: React
+      // Native and Node (engine.io-client forwards these to the native socket);
+      // browsers ignore them and send their own Origin.
+      ...(this.opts.extraHeaders ? { extraHeaders: { ...this.opts.extraHeaders } } : {}),
     });
     this.socket = socket;
 
@@ -480,7 +478,12 @@ export class OnchainSuite {
       report: (type: EventType) => this.report(n, type),
       click: () => {
         this.report(n, "clicked");
-        if (n.cta?.url && typeof window !== "undefined") {
+        // React Native defines `window` but not `window.open`.
+        if (
+          n.cta?.url &&
+          typeof window !== "undefined" &&
+          typeof window.open === "function"
+        ) {
           window.open(n.cta.url, "_blank", "noopener,noreferrer");
         }
       },
@@ -635,6 +638,27 @@ export class OnchainSuite {
   private log(...args: unknown[]): void {
     if (this.opts.debug) console.log("[onchainsuite]", ...args);
   }
+}
+
+/**
+ * Split the gateway URL the server hands back into the socket.io origin and
+ * path. Done by hand rather than with `new URL()`: React Native's URL class
+ * throws on `origin` and `pathname`, and this runs on every session start.
+ *
+ * @internal exported for tests.
+ */
+export function splitWsUrl(
+  wsUrl: string,
+  fallbackOrigin: string
+): { origin: string; path: string } {
+  const url = String(wsUrl ?? "").trim();
+  const abs = /^([a-z][a-z0-9+.-]*:)\/\/([^/?#]+)([^?#]*)/i.exec(url);
+  if (abs) return { origin: `${abs[1]}//${abs[2]}`, path: abs[3] || "/" };
+  if (url.startsWith("/") && !url.startsWith("//")) {
+    const path = url.split(/[?#]/)[0];
+    return { origin: fallbackOrigin, path: path || WS_PATH };
+  }
+  return { origin: fallbackOrigin, path: WS_PATH };
 }
 
 /** Factory alias for `new OnchainSuite(key, options)`. */

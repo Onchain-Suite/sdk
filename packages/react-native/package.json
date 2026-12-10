@@ -1,0 +1,70 @@
+{
+  "name": "@onchainsuite/react-native",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OnchainSuite in-app messages for React Native: a provider and hooks over @onchainsuite/sdk. Bring your own UI and your own push token library.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "react-native": "./dist/index.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./store": {
+      "types": "./dist/store.d.ts",
+      "import": "./dist/store.js",
+      "default": "./dist/store.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Onchain-Suite/sdk.git",
+    "directory": "packages/react-native"
+  },
+  "homepage": "https://github.com/Onchain-Suite/sdk/tree/main/packages/react-native#readme",
+  "license": "MIT",
+  "keywords": [
+    "onchainsuite",
+    "react-native",
+    "expo",
+    "in-app",
+    "notifications",
+    "push",
+    "wallet"
+  ],
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "npm run build && npm test"
+  },
+  "peerDependencies": {
+    "@onchainsuite/sdk": ">=0.5.0",
+    "react": ">=18",
+    "react-native": ">=0.72"
+  },
+  "peerDependenciesMeta": {
+    "@onchainsuite/sdk": {
+      "optional": true
+    },
+    "react-native": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.32",
+    "@types/react-test-renderer": "^18.3.2",
+    "react": "^18.3.1",
+    "react-test-renderer": "^18.3.1"
+  }
+}
