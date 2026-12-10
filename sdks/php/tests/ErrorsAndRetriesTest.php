@@ -145,8 +145,8 @@ final class ErrorsAndRetriesTest extends TestCase
         self::assertSame(7, ErrorFactory::parseRetryAfter(' 7 '));
         self::assertNull(ErrorFactory::parseRetryAfter(null));
         self::assertNull(ErrorFactory::parseRetryAfter('soon'));
-        self::assertSame(120, ErrorFactory::parseRetryAfter('Thu, 10 Dec 2026 12:02:00 GMT', 1765368000));
-        self::assertSame(0, ErrorFactory::parseRetryAfter('Thu, 10 Dec 2026 11:00:00 GMT', 1765368000));
+        self::assertSame(120, ErrorFactory::parseRetryAfter('Wed, 10 Dec 2025 12:02:00 GMT', 1765368000));
+        self::assertSame(0, ErrorFactory::parseRetryAfter('Wed, 10 Dec 2025 11:00:00 GMT', 1765368000));
     }
 
     public function test429IsRetriedHonouringRetryAfter(): void

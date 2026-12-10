@@ -1,7 +1,7 @@
 # onchainsuite (Python)
 
 The OnchainSuite server SDK for Python: in-app events for web2 users, browser
-user tokens, and webhook verification. Python 3.9+, standard library only.
+user tokens, and webhook verification. Python 3.10+, standard library only.
 
 ## Install
 

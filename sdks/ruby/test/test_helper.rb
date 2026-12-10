@@ -30,7 +30,10 @@ module ClientHelpers
   TEST_KEY = "sk_test_unit_dummy"
   BASE = "https://api.example.test/api/v1"
 
-  def ok(data = { "accepted" => true }, status: 200, headers: {})
+  # Ruby 3 passes a braceless hash with string keys (ok("ok" => true)) as
+  # keywords, so collect those back into the data hash.
+  def ok(data = nil, status: 200, headers: {}, **extra)
+    data ||= extra.empty? ? { "accepted" => true } : extra.each_with_object({}) { |(k, v), h| h[k.to_s] = v }
     OnchainSuite::Response.new(status, headers, JSON.generate("success" => true, "data" => data), "OK")
   end
 

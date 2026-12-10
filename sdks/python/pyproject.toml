@@ -7,7 +7,7 @@ name = "onchainsuite"
 version = "0.1.0"
 description = "OnchainSuite server SDK for Python: in-app events, user tokens and webhook verification."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "OnchainSuite" }]
 dependencies = []
