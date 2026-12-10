@@ -48,6 +48,15 @@ Settings (retention)
   settings get
   settings set                [--body-retention-days 1-30] [--log-retention-days 30-365]
 
+In-app for users without wallets (by your own user ID; no personal data in traits)
+  inapp track <user> <event>  [--trait k=v ...] [--payload json] [--idempotency-key k] [--occurred-at iso]
+  inapp traits <user>         [--trait k=v ...] [--unset k ...]
+  inapp unsubscribe <user>    Opt out of in-app messages (inapp resubscribe <user> undoes it)
+  inapp push                  (--user id | --wallet addr) --title t --body b [--cta-label l --cta-url u]
+                              [--template id --var k=v ...] [--dry-run] [--yes]
+  inapp erase <user> --yes    Erase everything held for the user (GDPR / CCPA)
+  inapp token <user>          Sign a user token locally  [--secret uis_… | $ONCHAINSUITE_USER_SIGNING_SECRET] [--expires-in s]
+
 Dashboard (needs a key with agent scopes, e.g. campaigns:write, audience:read)
   ops                         List operations  [--area a] [--level read|write|send] [--search words]
   ops describe <name>         Parameters and body schema of one operation

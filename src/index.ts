@@ -70,6 +70,8 @@ export class OnchainSuite {
 
   private socket: MinimalSocket | null = null;
   private walletAddress: string | null = null;
+  /** The web2 user signed in with identify(); null for a wallet session. */
+  private userId: string | null = null;
   /** Resolved once per session so discovery and signing use the SAME wallet. */
   private evmProvider?: Eip1193Provider;
   private solanaProvider?: SolanaProvider;
@@ -107,9 +109,60 @@ export class OnchainSuite {
     const wallet = (walletAddress ?? (await this.discoverWallet()))?.trim();
     if (!wallet) throw new Error("No wallet address available");
     this.walletAddress = wallet;
+    this.userId = null;
     const { token, wsUrl } = await this.authenticate(wallet);
+    await this.beginSession(token, wsUrl, { walletAddress: wallet });
+  }
+
+  /**
+   * Sign in a user WITHOUT a wallet, by your own user ID. `userToken` is signed
+   * on your server for this user (`createUserToken` in
+   * `@onchainsuite/sdk/server`, or any HS256 JWT with `sub` = the user ID,
+   * signed with your user signing secret). Call on login; call `reset()` on
+   * logout. A previous session on this client is closed first.
+   */
+  async identify(params: { userId: string; userToken: string }): Promise<void> {
+    const userId = String(params?.userId ?? "").trim();
+    const userToken = String(params?.userToken ?? "").trim();
+    if (!userId) throw new Error("identify(): userId is required");
+    if (!userToken) {
+      throw new Error(
+        "identify(): userToken is required: sign one on your server with your user signing secret"
+      );
+    }
+    if (this.socket) this.stop();
+    const { token, wsUrl } = await this.post<{ token: string; wsUrl: string }>(
+      "/api/v1/inapp/identify",
+      { userId, userToken }
+    );
+    this.userId = userId;
+    this.walletAddress = null;
+    await this.beginSession(token, wsUrl, { userId });
+  }
+
+  /**
+   * Log out: turn off this browser's OS notifications for the signed-in user
+   * (so the next person on this device does not receive them), close the
+   * session and forget who was signed in. Safe to call when nobody is.
+   */
+  async reset(): Promise<void> {
+    try {
+      await this.disablePush();
+    } catch (err) {
+      this.log("push unsubscribe on reset failed", err);
+    }
+    this.stop();
+    this.walletAddress = null;
+    this.userId = null;
+  }
+
+  private async beginSession(
+    token: string,
+    wsUrl: string,
+    subject: { walletAddress: string } | { userId: string }
+  ): Promise<void> {
     this.sessionToken = token;
-    await this.openSocket(wsUrl, token, wallet);
+    await this.openSocket(wsUrl, token, subject);
 
     // Re-register a browser that ALREADY granted permission. This never
     // prompts — and it is not optional: browsers expire push subscriptions
@@ -178,7 +231,7 @@ export class OnchainSuite {
    */
   async enablePush(): Promise<PushStatus> {
     if (!this.sessionToken) {
-      throw new Error("Call start() before enablePush()");
+      throw new Error("Call start() or identify() before enablePush()");
     }
     const registered = await this.syncPushSubscription({ prompt: true });
     return registered ? "granted" : getPushStatus();
@@ -248,7 +301,7 @@ export class OnchainSuite {
     appId?: string
   ): Promise<void> {
     if (!this.sessionToken) {
-      throw new Error("Call start() before registerDevice()");
+      throw new Error("Call start() or identify() before registerDevice()");
     }
     const trimmed = String(token ?? "").trim();
     if (!trimmed) throw new Error("A device token is required");
@@ -358,7 +411,7 @@ export class OnchainSuite {
   private async openSocket(
     wsUrl: string,
     token: string,
-    wallet: string
+    subject: { walletAddress: string } | { userId: string }
   ): Promise<void> {
     const io = await this.resolveIo();
     let origin =
@@ -386,8 +439,9 @@ export class OnchainSuite {
     this.socket = socket;
 
     socket.on("connect", () => {
-      socket.emit("REGISTER", { walletAddress: wallet });
-      this.emit("connected", { walletAddress: wallet });
+      // The session token names the subject; a web2 user sends no wallet.
+      socket.emit("REGISTER", "walletAddress" in subject ? subject : {});
+      this.emit("connected", subject);
       this.log("connected");
     });
     socket.on("disconnect", (reason: unknown) => {
