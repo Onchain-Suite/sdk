@@ -60,6 +60,35 @@ describe("OnchainSuite SDK", () => {
     expect(() => new OnchainSuite("pk_test_ok")).not.toThrow();
   });
 
+  it("sends extraHeaders on the auth calls, without letting them replace the SDK's own", async () => {
+    const fake = makeFakeIo();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonRes({ message: "sign me" }))
+      .mockResolvedValueOnce(
+        jsonRes({ token: "tok", wsUrl: "https://api.x/api/v1/inapp/register" })
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const os = new OnchainSuite("pk_test_abc", {
+      apiBaseUrl: "https://api.x",
+      display: false,
+      push: false,
+      ioClient: fake.io,
+      signMessage: async () => "0xsig",
+      extraHeaders: { Origin: "app://com.example.app", "x-publishable-key": "pk_evil" },
+    });
+    const started = os.start("0xWALLET");
+    await tick();
+    fake.socket.connected = true;
+    fake.socket.trigger("connect");
+    await started;
+    for (const [, init] of fetchMock.mock.calls) {
+      const h = (init as { headers: Record<string, string> }).headers;
+      expect(h.Origin).toBe("app://com.example.app");
+      expect(h["x-publishable-key"]).toBe("pk_test_abc");
+    }
+  });
+
   it("runs challenge → sign → verify → connect and reports delivered", async () => {
     const fake = makeFakeIo();
     const fetchMock = vi
