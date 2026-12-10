@@ -1,0 +1,96 @@
+{
+  "userToken": {
+    "signingSecret": "uis_test_contract_vector_secret_0001",
+    "cases": [
+      {
+        "userId": "user_123",
+        "iat": 1765368000,
+        "expiresIn": 3600,
+        "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyXzEyMyIsImlhdCI6MTc2NTM2ODAwMCwiZXhwIjoxNzY1MzcxNjAwfQ.05ar0t_QyeDn5fBX-vGcSWmvSSWaFAHEhZNLaPIIrEM"
+      },
+      {
+        "userId": "ünïcode-ユーザー",
+        "iat": 1765368000,
+        "expiresIn": 600,
+        "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiLDvG7Dr2NvZGUt44Om44O844K244O8IiwiaWF0IjoxNzY1MzY4MDAwLCJleHAiOjE3NjUzNjg2MDB9.tiQDaDTCEewYST6VRAZEj3ggLbyh0QoUhqO7L3uxo_E"
+      }
+    ],
+    "reject": [
+      {
+        "userId": "",
+        "reason": "empty userId"
+      },
+      {
+        "userId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "reason": "userId over 256 chars"
+      },
+      {
+        "userId": "u",
+        "signingSecret": "sk_live_abc",
+        "reason": "not a uis_ secret"
+      },
+      {
+        "userId": "u",
+        "expiresIn": 2592001,
+        "reason": "over 30 days"
+      },
+      {
+        "userId": "u",
+        "expiresIn": 0,
+        "reason": "not positive"
+      }
+    ]
+  },
+  "webhook": {
+    "secret": "whsec_contract_vector_0001",
+    "header": "X-OnChain-Signature",
+    "toleranceSeconds": 300,
+    "body": "{\"id\":\"evt_1\",\"type\":\"email.delivered\",\"createdAt\":\"2026-12-10T12:00:00.000Z\",\"data\":{\"messageId\":\"m_1\",\"to\":\"redacted\"}}",
+    "valid": [
+      {
+        "header": "t=1765368000,v1=0a7dd5265d2174d1f3da760479d86f24ea18d30138a461e24c78390b2b92ab0d",
+        "now": 1765368010
+      },
+      {
+        "header": "t=1765368000,v1=0000000000000000000000000000000000000000000000000000000000000000,v1=0a7dd5265d2174d1f3da760479d86f24ea18d30138a461e24c78390b2b92ab0d",
+        "now": 1765368000
+      },
+      {
+        "header": "t=1765368000,v0=abc,v1=0a7dd5265d2174d1f3da760479d86f24ea18d30138a461e24c78390b2b92ab0d",
+        "now": 1765368000
+      }
+    ],
+    "invalid": [
+      {
+        "header": "t=1765368000,v1=0a7dd5265d2174d1f3da760479d86f24ea18d30138a461e24c78390b2b92ab0d",
+        "now": 1765368301,
+        "reason": "outside tolerance"
+      },
+      {
+        "header": "t=1765368000,v1=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "now": 1765368000,
+        "reason": "wrong signature"
+      },
+      {
+        "header": "v1=0a7dd5265d2174d1f3da760479d86f24ea18d30138a461e24c78390b2b92ab0d",
+        "now": 1765368000,
+        "reason": "no timestamp"
+      },
+      {
+        "header": "t=1765368000",
+        "now": 1765368000,
+        "reason": "no v1"
+      },
+      {
+        "header": "",
+        "now": 1765368000,
+        "reason": "missing header"
+      },
+      {
+        "header": "t=1765368001,v1=0a7dd5265d2174d1f3da760479d86f24ea18d30138a461e24c78390b2b92ab0d",
+        "now": 1765368000,
+        "reason": "timestamp tampered"
+      }
+    ]
+  }
+}

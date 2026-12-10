@@ -1,0 +1,20 @@
+[package]
+name = "onchainsuite"
+version = "0.1.0"
+edition = "2021"
+description = "OnchainSuite server SDK: in-app events and messages for web2 users, user tokens and webhook verification"
+license = "MIT"
+readme = "README.md"
+homepage = "https://onchainsuite.com"
+keywords = ["onchainsuite", "in-app", "webhooks", "messaging"]
+categories = ["api-bindings", "web-programming::http-client"]
+
+[dependencies]
+ureq = { version = "2", default-features = false, features = ["tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hmac = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
+hex = "0.4"
+percent-encoding = "2"

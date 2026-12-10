@@ -1,0 +1,9 @@
+# frozen_string_literal: true
+
+# `rake test` (no bundler needed) or `ruby -Ilib -Itest test/run_all.rb`.
+desc "Run the test suite"
+task :test do
+  ruby "-Ilib", "-Itest", "test/run_all.rb"
+end
+
+task default: :test
