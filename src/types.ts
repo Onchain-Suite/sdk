@@ -119,6 +119,16 @@ export interface OnchainSuiteOptions {
    * provided actions.
    */
   onNotification?: (n: Notification, actions: NotificationActions) => boolean | void;
+  /**
+   * Extra headers sent on the live-connection (WebSocket) handshake.
+   *
+   * Browsers ignore this and send their own `Origin`. Outside a browser there
+   * is no Origin unless you send one, and the gateway refuses a connection
+   * without it: `@onchainsuite/react-native` sends `{ Origin: "app://<appId>" }`
+   * here. Works on React Native and Node, where engine.io-client passes the
+   * headers to the native WebSocket.
+   */
+  extraHeaders?: Record<string, string>;
   /** Provide socket.io-client's `io` explicitly (else auto-detected). */
   ioClient?: unknown;
   /** Enable verbose console logging. Default false. */
