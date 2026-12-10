@@ -253,6 +253,55 @@ useEffect(() => {
 }, []);
 ```
 
+## Users without wallets (web2 apps)
+
+Address a logged-in user by **your own user ID**. Your server proves who the
+user is by signing a short-lived token; OnchainSuite stores only a keyed hash
+of the ID.
+
+**1. Create the user signing secret** under Settings › In-app › Users without
+wallets (one per environment, `uis_live_…` / `uis_test_…`). Keep it on your
+server, next to your secret API key.
+
+**2. Sign a token at login** (server):
+
+```ts
+import { createUserToken } from "@onchainsuite/sdk/server";
+
+const userToken = await createUserToken(user.id, process.env.ONCHAINSUITE_USER_SIGNING_SECRET!);
+// HS256 JWT, sub = user.id, 1 hour by default ({ expiresIn } up to 30 days)
+```
+
+Any JWT library works too: HS256, `sub` = the user ID, `exp` required.
+
+**3. Identify in the page**, and reset on logout:
+
+```ts
+const os = new OnchainSuite("pk_live_xxx");
+await os.identify({ userId: user.id, userToken });
+// on logout: turns off this browser's OS notifications for the user too
+await os.reset();
+```
+
+**4. Optional: events and traits from your server**, so segments and journeys
+can target the user:
+
+```ts
+import { OnchainSuiteServer } from "@onchainsuite/sdk/server";
+const onchainsuite = new OnchainSuiteServer(); // ONCHAINSUITE_API_KEY
+
+await onchainsuite.inapp.track(user.id, "plan_upgraded", { traits: { plan: "pro" } });
+await onchainsuite.inapp.setTraits(user.id, { country: "NG", trial: null }); // null removes
+await onchainsuite.inapp.setSubscription(user.id, false); // the user opted out
+await onchainsuite.inapp.push({ userId: user.id, title: "Welcome", body: "Glad you are here." });
+await onchainsuite.inapp.eraseUser(user.id); // GDPR / CCPA: everything, cannot be undone
+```
+
+Traits and payloads must not carry personal data: email, phone, name and
+address fields (and email or phone values) are refused with
+`PERSONAL_IDENTIFIER_REJECTED`. An `sk_test_` key validates every call and
+writes nothing.
+
 ## Send a notification (from your backend)
 
 Sending is a server-to-server call authenticated with your **secret** key
@@ -310,6 +359,12 @@ recipients move straight to `delivered`, and the webhooks fire with
 `environment: "test"`. Constructing the client with an `sk_live_` key in a
 browser throws: anyone who opens the page could read the key and send mail as you.
 
+From a terminal or an AI agent, the same API is available as
+[`@onchainsuite/cli`](packages/cli/README.md) (the `onchainsuite` command) and
+[`@onchainsuite/mcp`](packages/mcp/README.md) (an MCP server for Claude Code,
+Claude Desktop, Cursor and other clients). Both live in this repo and are
+built on this client.
+
 ### Send later
 
 ```ts
@@ -321,7 +376,7 @@ const { id } = await onchain.emails.send({
   scheduled_at: new Date(Date.now() + 24 * 3600_000), // or "2026-11-25T09:30:00Z"
 });
 
-await onchain.emails.update(id, { scheduled_at: "2026-11-25T12:00:00Z" }); // reschedule
+await onchain.emails.reschedule(id, { scheduled_at: "2026-11-25T12:00:00Z" }); // alias of update()
 await onchain.emails.cancel(id); // nothing is sent
 ```
 
@@ -345,10 +400,163 @@ The email goes to the address that wallet's owner shared with your workspace.
 You never see that address: `get`, `list` and webhooks show the wallet. A
 wallet must be the only recipient (a Cc would expose its address), so to reach
 several wallets use `batch`. If the owner has not shared an email, the send
-fails with `RECIPIENT_NOT_RESOLVABLE` and nothing is stored. Name-service
-recipients (`vitalik.eth`, `toly.sol`) currently fail with
-`RECIPIENT_TYPE_NOT_SUPPORTED_YET`; the client passes them through unchanged
-so they will work as soon as the API resolves them.
+fails with `RECIPIENT_NOT_RESOLVABLE` and nothing is stored. ENS (`vitalik.eth`)
+and SNS (`toly.sol`) names work the same way: the API resolves the name to its
+wallet when you send. Other name services fail with
+`RECIPIENT_TYPE_NOT_SUPPORTED_YET`.
+
+### Templates
+
+Store a template once, publish it, and send by alias. A template has an
+editable **draft** and immutable **published versions**; sends use the latest
+published version unless they pin one, so editing the draft never changes mail
+already going out.
+
+```ts
+await onchain.templates.create({
+  name: "Welcome",
+  alias: "welcome",
+  subject: "Welcome to Acme, {{ name }}",
+  html: "<p>Hi {{ name }}, your plan is {{ plan }}.</p>",
+  text: "Hi {{ name }}, your plan is {{ plan }}.",
+  variables: [{ name: "name", required: true }, { name: "plan", default: "free" }],
+});
+
+// Render the DRAFT without sending: subject, html, text, plus missing/unknown variables and warnings.
+// Pass { version: n } to render a published version instead.
+const preview = await onchain.templates.validate("welcome", { variables: { name: "Ada" } });
+
+await onchain.templates.publish("welcome"); // → { version: 1, published_at, … }
+
+await onchain.emails.send(
+  {
+    from: "Acme <hello@acme.xyz>",
+    to: "ada@example.com",
+    template: { id: "welcome", variables: { name: "Ada", plan: "pro" } }, // version?: pin one
+  },
+  { idempotencyKey: `welcome-${user.id}` },
+);
+```
+
+`{{ variable }}` values are HTML-escaped (`{{ x | raw }}` opts out for one
+tag). A variable is either `required` or has a `default`, not both; names are
+`[A-Za-z_][A-Za-z0-9_]{0,63}`. The client checks both before the request.
+
+Sending fails with `TEMPLATE_NOT_PUBLISHED` before the first publish,
+`TEMPLATE_VARIABLE_MISSING` (`details.missing`) when a required variable is
+absent, and `TEMPLATE_NOT_FOUND` for an unknown or archived template or an
+unknown `version` (`details.version`). A `subject` passed with `template`
+replaces the template's; `html`/`text` next to a template are refused.
+`get` and `list` show `template_id` (the id, even if you sent by alias) and
+`template_version` on every email.
+
+Publishing an unchanged draft returns the latest version instead of minting a
+new one, so `publish` is safe to repeat: the client retries it on a 5xx and on
+`TEMPLATE_PUBLISH_CONFLICT` (two publishes raced). `create` fails with
+`TEMPLATE_ALIAS_TAKEN` when another live template has the alias.
+
+Also: `templates.list({ q, limit, cursor })`, `templates.listAll()`,
+`templates.get(idOrAlias)`, `templates.update(idOrAlias, draft)` (`alias: null`
+removes the alias, `html: null` / `text: null` clear a body),
+`templates.versions(idOrAlias, { limit, cursor })` (one page, newest first),
+`templates.versionsAll(idOrAlias)`, `templates.version(idOrAlias, n)` and
+`templates.archive(idOrAlias)` (→ `{ id, archived_at }`; the alias becomes
+free). Every id parameter takes the alias too. A `send_only` or `read_only`
+key can read and validate templates but not change them.
+
+Sending a test of a template to a teammate (`POST /emails/templates/:id/test`)
+is a dashboard-only action; no API key can call it, so it is not in this
+client.
+
+### One-time codes
+
+```ts
+const code = generateCode(); // yours: you create and verify it, we deliver it
+await onchain.emails.sendOtp(
+  {
+    from: "Acme <security@acme.xyz>",
+    to: "ada@example.com",
+    code, // 4–10 letters or digits; digits recommended
+    brand: "Acme",
+    expires_in_minutes: 10,
+    purpose: "sign_in", // sign_up | verify_email | reset_password | confirm_action
+  },
+  { idempotencyKey: `login-${attempt.id}` },
+);
+```
+
+The API lays the email out the way Gmail looks for when it offers its "Copy
+code" card: `Your Acme verification code is 794884` in the subject, the code
+once in the body on its own line, a clear expiry line, and no other code-like
+numbers. Gmail's detection is its own and undocumented, so the card cannot be
+guaranteed, only made likely. Pass `link` for a magic link, or
+`template: { id, version?, variables }` to use your own design: the API
+injects `code`, `brand`, `purpose`, `expires_in_minutes`, `expires_at` and
+`link` (they win over yours), and `templates.validate` warns when the template
+breaks a detection rule. OTP bodies (and the subject, which holds the code)
+are deleted after 24 hours.
+
+`sendOtp` checks the API's rules before the request and throws a `TypeError`
+naming the field:
+
+- `to` is exactly one recipient (an email, a wallet or an ENS/SNS name);
+- `expires_in_minutes` is a whole number from 1 to 1440;
+- `brand` is at most 60 characters, one line, no `<` `>`, and has no run of 4
+  or more digits (it would read as a second code);
+- `link` is `https://` and does not contain the code;
+- `locale` is `en` or `en-XX`;
+- `reply_to` and up to 8 `tags` are allowed (`kind` and `purpose` are set by
+  the API); `subject`, `html`, `text`, `headers` and `scheduled_at` are not,
+  because a code is sent now in the built-in layout or your template.
+
+### Attachments
+
+```ts
+import { attachmentFromFile, attachmentFromBytes, attachmentFromUrl } from "@onchainsuite/sdk/server";
+
+await onchain.emails.send({
+  from: "Acme <billing@acme.xyz>",
+  to: "ada@example.com",
+  subject: "Invoice 1042",
+  html: '<p>Attached.</p><img src="cid:logo">',
+  attachments: [
+    await attachmentFromFile("./invoice-1042.pdf"), // read + base64, type inferred
+    await attachmentFromFile("./logo.png", { content_id: "logo" }), // inline as cid:logo
+    attachmentFromBytes("report.csv", csvBytes),
+    attachmentFromUrl("https://cdn.acme.xyz/terms.pdf"), // the API fetches it
+  ],
+});
+```
+
+Limits, checked by the client before upload and again by the API:
+
+- per email: at most 10 files and 10 MB after decoding;
+- per request (a whole `batch`): at most 10 files by `path` and 20 MB in all;
+- `filename`: at most 255 characters, no `/`, `\`, `"` or control characters;
+- executables and scripts (`.exe .bat .cmd .scr .js .vbs .jar .msi .com .ps1`,
+  trailing dots and spaces ignored) are refused: `AttachmentTypeBlockedError`.
+
+A `path` is fetched by the API: `https` on a public address, no redirects
+(give the final URL), 5 s, 10 MB. A fetch that fails rejects with
+`AttachmentFetchFailedError`, whose `details.reason` is `blocked_address`,
+`dns_failed`, `timeout`, `too_large`, `http_status`, `redirect` or
+`connection_failed`. Too much in total is `AttachmentsTooLargeError`
+(`details.bytes`, `details.limit`). `get` lists attachment metadata
+(`filename`, `size`, `content_type`, and `content_id` for an inline part),
+never the content.
+
+### Retention settings
+
+```ts
+await onchain.settings.get(); // { body_retention_days: 30, log_retention_days: 365 }
+await onchain.settings.update({ body_retention_days: 7 }); // 1–30; log_retention_days 30–365
+```
+
+After `body_retention_days` the sealed body and attachments are deleted and
+`get` shows `body_purged: true`; after `log_retention_days` the email itself
+goes. One-time-code bodies always go after 24 hours. `get` needs a
+`read_write` or `read_only` key, `update` a `read_write` key. On an API
+without these routes yet both reject with `NotFoundError`.
 
 ### Batch, look up, list
 
@@ -403,6 +611,28 @@ try {
 Branch on `code`, never on `message`. The full list of codes is in the Email
 API reference.
 
+Each code also has its own class, so `instanceof` works:
+
+```ts
+import {
+  RateLimitedError,
+  TemplateVariableMissingError,
+  DomainNotVerifiedError,
+} from "@onchainsuite/sdk/server";
+
+try {
+  await onchain.emails.send(email);
+} catch (err) {
+  if (err instanceof TemplateVariableMissingError) console.log(err.details); // { missing: ["name"] }
+  else if (err instanceof RateLimitedError) await sleep(err.retryAfter! * 1000);
+  else throw err;
+}
+```
+
+All of them extend `OnchainSuiteError`. A code newer than your SDK arrives as a
+plain `OnchainSuiteError` with that `code`. `ERROR_CLASSES` maps every known
+code to its class.
+
 ### Retries, and why a POST is not retried by default
 
 The client retries up to `maxRetries` times (default 2) with exponential
@@ -411,10 +641,15 @@ on whether repeating the request could send the email twice:
 
 - **429** is always retried. The API rate-limits before it stores anything,
   so a refused request left nothing behind.
-- **5xx, a timeout or a dropped connection** is ambiguous: the API may have
+- **5xx (503 included), a timeout or a dropped connection** is ambiguous: the API may have
   stored and queued the email and then failed to answer. Repeating that
   `POST` would send it again. So these are retried for `get`, `list` and
-  `update`, and for `send`/`batch` **only when you pass an `idempotencyKey`**.
+  `update`, `templates.validate` (which sends nothing), `templates.publish`
+  (an unchanged draft returns the same version), and for
+  `send`/`batch`/`sendOtp` **only when you pass an `idempotencyKey`**.
+  `503 SEND_UNAVAILABLE` is in this group on purpose: it means "stored but not
+  queued", and the API's re-dispatcher can still send that stored email, so
+  repeating the POST without a key could deliver it twice.
   With a key, a repeat is safe: the API answers with the original id and
   sends nothing new.
 
@@ -591,6 +826,8 @@ In-App**.
 ### Methods
 
 - `start(walletAddress?) → Promise<void>` — auth + start receiving.
+- `identify({ userId, userToken }) → Promise<void>` — sign in a user without a wallet (see **Users without wallets**).
+- `reset() → Promise<void>` — log out: turn off OS notifications for this browser, disconnect, forget the user.
 - `stop()` — disconnect + clear toasts.
 - `on(event, cb) → unsubscribe` — `"notification" | "connected" | "disconnected" | "error"`.
 - `report(notification, type)` — `"delivered" | "viewed" | "dismissed" | "clicked"`.

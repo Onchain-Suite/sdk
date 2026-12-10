@@ -167,3 +167,74 @@ describe("OnchainSuite SDK", () => {
     expect(document.body.textContent).not.toContain("Hello");
   });
 });
+
+describe("OnchainSuite SDK: web2 users (identify / reset)", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    document.body.innerHTML = "";
+  });
+
+  const connect = async (fake: ReturnType<typeof makeFakeIo>, p: Promise<void>) => {
+    await tick();
+    fake.socket.connected = true;
+    fake.socket.trigger("connect");
+    await p;
+  };
+
+  it("identify posts the user token, opens the socket and registers with no wallet", async () => {
+    const fake = makeFakeIo();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonRes({ token: "tok", wsUrl: "https://api.x/api/v1/inapp/register" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const connected = vi.fn();
+    const os = new OnchainSuite("pk_test_abc", {
+      apiBaseUrl: "https://api.x",
+      display: false,
+      push: false,
+      ioClient: fake.io,
+    });
+    os.on("connected", connected);
+
+    await connect(fake, os.identify({ userId: "user_1", userToken: "jwt" }));
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("https://api.x/api/v1/inapp/identify");
+    expect(JSON.parse((init as { body: string }).body)).toEqual({ userId: "user_1", userToken: "jwt" });
+    expect(fake.emitted.find((e) => e.event === "REGISTER")?.args[0]).toEqual({});
+    expect(connected).toHaveBeenCalledWith({ userId: "user_1" });
+
+    // Interactions carry no wallet: the session names the user.
+    fake.socket.trigger("PUSH", { ...samplePush, deliveryId: "d9" });
+    const event = fake.emitted.find((e) => e.event === "EVENT");
+    expect((event?.args[0] as { walletAddress?: string }).walletAddress).toBeUndefined();
+  });
+
+  it("identify refuses a missing user ID or token before any request", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const os = new OnchainSuite("pk_test_abc", { display: false });
+    await expect(os.identify({ userId: "", userToken: "t" })).rejects.toThrow(/userId/);
+    await expect(os.identify({ userId: "u", userToken: "" })).rejects.toThrow(/userToken/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("reset closes the session and forgets the user", async () => {
+    const fake = makeFakeIo();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValueOnce(jsonRes({ token: "tok", wsUrl: "https://api.x/api/v1/inapp/register" })),
+    );
+    const os = new OnchainSuite("pk_test_abc", {
+      apiBaseUrl: "https://api.x",
+      display: false,
+      push: false,
+      ioClient: fake.io,
+    });
+    await connect(fake, os.identify({ userId: "user_1", userToken: "jwt" }));
+    const disconnect = vi.spyOn(fake.socket, "disconnect");
+    await os.reset();
+    expect(disconnect).toHaveBeenCalled();
+    await expect(os.enablePush()).rejects.toThrow(/identify\(\)/);
+  });
+});

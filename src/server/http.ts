@@ -1,4 +1,6 @@
-import { OnchainSuiteError, errorFromResponse } from "./errors.js";
+import { OnchainSuiteError } from "./error-base.js";
+import { createError } from "./error-classes.js";
+import { errorFromResponse } from "./errors.js";
 
 export const DEFAULT_BASE_URL = "https://api.onchainsuite.com/api/v1";
 
@@ -35,14 +37,26 @@ export interface ServerClientOptions {
   timeoutMs?: number;
   /** A custom `fetch` (tests, proxies, older runtimes). Defaults to the global one. */
   fetch?: FetchLike;
+  /**
+   * Names the agent or tool driving the client (e.g. "claude-desktop"), sent
+   * as `X-Agent-Client` on agent-API calls and shown in the workspace's agent
+   * activity log.
+   */
+  agentClient?: string;
 }
 
 export interface RequestOptions {
-  method: "GET" | "POST" | "PATCH";
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: string;
   query?: Record<string, string | number | undefined>;
   body?: unknown;
   idempotencyKey?: string;
+  /** A POST that is safe to repeat: it changes nothing, or a repeat returns the first result. */
+  safeToRepeat?: boolean;
+  /** API error codes that mean "nothing happened, try again" for this call (e.g. a lost race). */
+  retryOnCodes?: string[];
+  /** Extra headers (e.g. `X-Agent-Client`). */
+  headers?: Record<string, string>;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -53,10 +67,12 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * Retry policy — the whole point is never to send an email twice:
  * - A 429 is always retried (within `maxRetries`/`maxRetryDelayMs`): the API
  *   refuses rate-limited requests before it stores anything.
- * - A 5xx, a timeout or a dropped connection is ambiguous: the email may
- *   already be stored and queued. Those are retried only for GET/PATCH and
- *   for a POST that carries an Idempotency-Key, where the API replays the
- *   original answer instead of sending again.
+ * - A 5xx (503 included), a timeout or a dropped connection is ambiguous:
+ *   the email may already be stored, and `SEND_UNAVAILABLE` (503) means
+ *   "stored but not queued", which the API's re-dispatcher can still send.
+ *   Those are retried only for GET/PATCH/DELETE and for a POST that carries
+ *   an Idempotency-Key, where the API replays the original answer instead of
+ *   sending again. Every retry honours `Retry-After` when the API sends one.
  */
 export class HttpClient {
   private readonly baseUrl: string;
@@ -92,9 +108,10 @@ export class HttpClient {
     };
     if (opts.body !== undefined) headers["Content-Type"] = "application/json";
     if (opts.idempotencyKey) headers["Idempotency-Key"] = opts.idempotencyKey;
+    if (opts.headers) Object.assign(headers, opts.headers);
     const body = opts.body === undefined ? undefined : JSON.stringify(opts.body);
     const ambiguousIsRetryable =
-      opts.method !== "POST" || Boolean(opts.idempotencyKey);
+      opts.method !== "POST" || Boolean(opts.idempotencyKey) || Boolean(opts.safeToRepeat);
 
     for (let attempt = 0; ; attempt++) {
       let error: OnchainSuiteError;
@@ -110,6 +127,7 @@ export class HttpClient {
 
       const retryable =
         error.status === 429 ||
+        Boolean(opts.retryOnCodes?.includes(error.code)) ||
         ((error.status >= 500 || error.status === 0) && ambiguousIsRetryable);
       if (!retryable || attempt >= this.maxRetries) throw error;
       const delay =
@@ -144,7 +162,7 @@ export class HttpClient {
         signal: controller?.signal,
       });
     } catch (cause) {
-      throw new OnchainSuiteError({
+      throw createError({
         code: timedOut ? "TIMEOUT" : "NETWORK_ERROR",
         message: timedOut
           ? `Request timed out after ${this.timeoutMs} ms`

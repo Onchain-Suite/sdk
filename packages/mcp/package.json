@@ -1,0 +1,45 @@
+{
+  "name": "@onchainsuite/mcp",
+  "version": "0.1.0",
+  "description": "MCP server for OnchainSuite: stdio (API key) for local agents, and the hosted streamable-HTTP server (OAuth) behind mcp.onchainsuite.com.",
+  "type": "module",
+  "bin": {
+    "onchainsuite-mcp": "dist/server.js",
+    "onchainsuite-mcp-http": "dist/http.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18.17"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Onchain-Suite/sdk.git",
+    "directory": "packages/mcp"
+  },
+  "homepage": "https://github.com/Onchain-Suite/sdk/tree/main/packages/mcp#readme",
+  "license": "MIT",
+  "keywords": [
+    "onchainsuite",
+    "mcp",
+    "model-context-protocol",
+    "email",
+    "otp"
+  ],
+  "scripts": {
+    "build": "esbuild src/bin.ts --bundle --define:__PKG_VERSION__=\\\"$npm_package_version\\\" --platform=node --format=esm --target=node18 --packages=external --outfile=dist/server.js --banner:js='#!/usr/bin/env node' && chmod +x dist/server.js && esbuild src/http-bin.ts --bundle --define:__PKG_VERSION__=\\\"$npm_package_version\\\" --platform=node --format=esm --target=node18 --packages=external --outfile=dist/http.js --banner:js='#!/usr/bin/env node' && chmod +x dist/http.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "npm run build && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "jose": "^6.1.3",
+    "zod": "^3.25.76"
+  }
+}

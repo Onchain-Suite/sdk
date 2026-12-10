@@ -1,0 +1,39 @@
+{
+  "name": "@onchainsuite/cli",
+  "version": "0.1.0",
+  "description": "The onchainsuite command: send transactional email and one-time codes, manage templates as files, read the email log.",
+  "type": "module",
+  "bin": {
+    "onchainsuite": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18.17"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Onchain-Suite/sdk.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/Onchain-Suite/sdk/tree/main/packages/cli#readme",
+  "license": "MIT",
+  "keywords": [
+    "onchainsuite",
+    "email",
+    "transactional-email",
+    "otp",
+    "cli"
+  ],
+  "scripts": {
+    "build": "esbuild src/bin.ts --bundle --define:__PKG_VERSION__=\\\"$npm_package_version\\\" --platform=node --format=esm --target=node18 --outfile=dist/cli.js --banner:js='#!/usr/bin/env node' && chmod +x dist/cli.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "npm run build && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7"
+  }
+}
