@@ -120,7 +120,9 @@ export interface OnchainSuiteOptions {
    */
   onNotification?: (n: Notification, actions: NotificationActions) => boolean | void;
   /**
-   * Extra headers sent on the live-connection (WebSocket) handshake.
+   * Extra headers sent on the live-connection (WebSocket) handshake and on
+   * the SDK's API calls (sign-in, device registration). They never replace
+   * the SDK's own headers.
    *
    * Browsers ignore this and send their own `Origin`. Outside a browser there
    * is no Origin unless you send one, and the gateway refuses a connection

@@ -381,6 +381,7 @@ export class OnchainSuite {
     const res = await fetch(`${this.base}${path}`, {
       method,
       headers: {
+        ...this.opts.extraHeaders,
         "content-type": "application/json",
         authorization: `Bearer ${this.sessionToken ?? ""}`,
       },
@@ -604,6 +605,7 @@ export class OnchainSuite {
       method,
       credentials: "include",
       headers: {
+        ...this.opts.extraHeaders,
         "Content-Type": "application/json",
         "x-publishable-key": this.publishableKey,
       },

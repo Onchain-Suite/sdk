@@ -18,7 +18,7 @@ npm install @onchainsuite/react-native @onchainsuite/sdk
 
 A native app has no web origin, so the live connection identifies itself as `Origin: app://<appId>`, where `appId` is your bundle identifier (iOS) or application ID (Android). The workspace must allow that app ID under **Settings › In-app** in the dashboard, or the connection is refused.
 
-> Allowing app IDs is being added to the dashboard and API. Until it ships for your workspace, native connections are refused.
+In the dashboard, add `app://<appId>` (for example `app://com.example.app`) as an allowed origin, under the environment that matches your publishable key: `pk_live_` keys need it under production. Add one entry per app ID, so an iOS app and an Android app with different IDs need two.
 
 ## Add the provider
 
