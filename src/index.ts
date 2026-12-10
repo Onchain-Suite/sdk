@@ -3,7 +3,7 @@ import {
   isPushSupported,
   subscribeToPush,
   unsubscribeFromPush,
-} from "./push";
+} from "./push.js";
 import { createToastRenderer, type ToastRenderer } from "./renderer.js";
 import { resolveInjectedEvmProvider } from "./eip6963.js";
 import {

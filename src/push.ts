@@ -1,4 +1,4 @@
-import type { PushRegistration, PushStatus } from "./types";
+import type { PushRegistration, PushStatus } from "./types.js";
 
 /**
  * Web push registration.
