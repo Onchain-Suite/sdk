@@ -27,3 +27,17 @@ jobs:
       # The library in Swift 6 language mode: what most apps now compile with.
       - run: swift build --target OnchainSuite -Xswiftc -swift-version -Xswiftc 6
       - run: swift test
+
+  kotlin:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: native/kotlin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew test compileLivecheckKotlin --console=plain
