@@ -1,0 +1,29 @@
+name: Native clients
+
+on:
+  pull_request:
+    paths:
+      - "native/**"
+      - ".github/workflows/native-clients.yml"
+  push:
+    branches: [main]
+    paths:
+      - "native/**"
+      - ".github/workflows/native-clients.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  swift:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: native/swift
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swift build --build-tests
+      # The library in Swift 6 language mode: what most apps now compile with.
+      - run: swift build --target OnchainSuite -Xswiftc -swift-version -Xswiftc 6
+      - run: swift test
