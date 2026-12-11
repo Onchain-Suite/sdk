@@ -101,7 +101,7 @@ Native OS notifications on iOS and Android. Same backend, same analytics, same
 
 For in-app messages inside a React Native or Expo app (a provider and hooks,
 your own UI), see [`@onchainsuite/react-native`](packages/react-native/README.md).
-For a native iOS app in Swift, see [`native/swift`](native/swift/README.md).
+For a native iOS app in Swift, see [`native/swift`](native/swift/README.md); for a native Android app in Kotlin, [`native/kotlin`](native/kotlin/README.md).
 
 ### Why you fetch the token, not us
 
