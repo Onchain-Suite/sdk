@@ -306,6 +306,9 @@ address fields (and email or phone values) are refused with
 `PERSONAL_IDENTIFIER_REJECTED`. An `sk_test_` key validates every call and
 writes nothing.
 
+The same server calls (tokens, events, traits, push, webhook verification) ship
+for Python, Go, PHP, Ruby, Rust and Kotlin/Java in [`sdks/`](sdks/README.md).
+
 ## Send a notification (from your backend)
 
 Sending is a server-to-server call authenticated with your **secret** key

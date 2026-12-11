@@ -10,6 +10,7 @@ Server-side packages for in-app messages to web2 users, user tokens and webhook 
 | PHP | [php](php) | `onchainsuite/onchainsuite` (Composer) |
 | Ruby | [ruby](ruby) | `onchainsuite` (RubyGems) |
 | Rust | [rust](rust) | `onchainsuite` (crates.io) |
+| Kotlin / Java | [kotlin](kotlin) | `com.onchainsuite:onchainsuite` (Maven) |
 
 Each package also has `examples/live_check`, which runs the in-app calls against a real API using `ONCHAINSUITE_API_KEY`, `ONCHAINSUITE_BASE_URL` and `ONCHAINSUITE_USER_SIGNING_SECRET`.
 

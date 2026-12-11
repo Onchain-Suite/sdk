@@ -1,7 +1,7 @@
 # OnchainSuite server SDKs: shared contract
 
-Every server package (Node in `src/server`, plus Python, Go, PHP, Ruby and Rust
-under `sdks/<lang>`) exposes the same surface with the same behaviour. Names
+Every server package (Node in `src/server`, plus Python, Go, PHP, Ruby, Rust
+and Kotlin under `sdks/<lang>`) exposes the same surface with the same behaviour. Names
 follow each language's conventions (`set_traits` in Python and Ruby,
 `SetTraits` in Go, `setTraits` in PHP).
 
@@ -117,7 +117,8 @@ Rules for these methods:
 - **Dependencies:** none at runtime beyond the standard library where the
   language allows it. Python: stdlib `urllib`. Go: `net/http`. PHP: ext-curl
   and ext-json. Ruby: `net/http`. Rust: `ureq` with `serde_json`, `hmac` and
-  `sha2`.
+  `sha2`. Kotlin: `java.net.http` and `javax.crypto`, with
+  `kotlinx-serialization-json` for JSON.
 - **Unit tests:**
   - every vector in `sdks/contract/vectors.json`
   - every method's method, path, headers and body, against a local fake HTTP

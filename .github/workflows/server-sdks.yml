@@ -91,3 +91,23 @@ jobs:
           components: clippy
       - run: cargo test
       - run: cargo clippy --all-targets -- -D warnings
+
+  kotlin:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        java: ["11", "21"]
+    defaults:
+      run:
+        working-directory: sdks/kotlin
+    steps:
+      - uses: actions/checkout@v4
+      # Gradle and the Kotlin compiler run on 17; the tests run on the matrix JDK.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            ${{ matrix.java }}
+            17
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew test compileLiveCheckKotlin --console=plain -PtestJava=${{ matrix.java }} -Porg.gradle.java.installations.fromEnv=JAVA_HOME_${{ matrix.java }}_X64
