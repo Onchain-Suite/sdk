@@ -42,7 +42,7 @@ public data class InAppMessage(
             if (deliveryId.isEmpty()) return null
             val cta = (json["cta"] as? JsonObject)?.let { c ->
                 val url = (c["url"] as? JsonPrimitive)?.contentOrNull
-                if (url.isNullOrBlank()) null
+                if (url.isNullOrBlank() || !isSafeLinkUrl(url)) null
                 else CallToAction((c["label"] as? JsonPrimitive)?.contentOrNull.orEmpty(), url)
             }
             return InAppMessage(
@@ -60,6 +60,19 @@ public data class InAppMessage(
             )
         }
     }
+}
+
+private val UNSAFE_SCHEMES = listOf("javascript:", "data:", "vbscript:", "file:", "blob:")
+
+/**
+ * False when opening [url] could run script or reach local data. A deny list,
+ * the same one the OnchainSuite API uses, so relative paths and app deep links
+ * (`myapp://offer/1`) keep working. Whitespace, control and invisible format
+ * characters are ignored because URL parsers may drop them.
+ */
+internal fun isSafeLinkUrl(url: String): Boolean {
+    val bare = url.filterNot { it.isWhitespace() || it.isISOControl() || it.category == CharCategory.FORMAT }
+    return UNSAFE_SCHEMES.none { bare.startsWith(it, ignoreCase = true) }
 }
 
 /** Live-connection state, as a UI wants to show it. */

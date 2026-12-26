@@ -16,6 +16,19 @@
  */
 
 /**
+ * False for a link or image URL whose scheme could run script or reach local
+ * data. Relative paths, web links and app deep links pass. Same rule as the
+ * SDK's src/link.ts; repeated here because this file is served on its own.
+ */
+function isSafeOnchainsuiteUrl(url) {
+  const bare = String(url ?? "").replace(
+    /[\u0000-\u0020\u007f-\u00a0\u00ad\u1680\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\ufeff]/g,
+    ""
+  );
+  return !/^(?:javascript|data|vbscript|file|blob):/i.test(bare);
+}
+
+/**
  * A push arrived.
  *
  * `event.waitUntil` is not optional. The browser may terminate a service worker
@@ -46,9 +59,9 @@ self.addEventListener("push", (event) => {
       tag: payload.deliveryId || undefined,
       data: {
         deliveryId: payload.deliveryId,
-        url: payload.url,
+        url: isSafeOnchainsuiteUrl(payload.url) ? payload.url : undefined,
       },
-      icon: payload.icon || undefined,
+      icon: (isSafeOnchainsuiteUrl(payload.icon) && payload.icon) || undefined,
     })
   );
 });

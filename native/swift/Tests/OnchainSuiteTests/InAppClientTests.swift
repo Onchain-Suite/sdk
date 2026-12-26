@@ -182,6 +182,25 @@ final class InAppClientTests {
         #expect(delivered.first?.payload["walletAddress"] == nil)
     }
 
+    @Test func testLinkCheckKeepsDeepLinksAndRefusesScriptSchemes() {
+        for ok in ["https://x.io/a", "http://localhost:3000", "/rewards", "rewards?u=javascript:1", "myapp://offer/1", "mailto:a@b.co", "wc:abc"] {
+            #expect(isSafeLinkURL(ok), "\(ok)")
+        }
+        for bad in ["javascript:x", " JaVaScRiPt:x", "java\tscript:x", "java\nscript:x", "java\r\nscript:x", "\u{1}javascript:x", "javascript\u{200b}:x", "data:text/html,x", "VBScript:x", "file:///x", "blob:https://x.io/1"] {
+            #expect(!isSafeLinkURL(bad), "\(bad)")
+        }
+    }
+
+    @Test func testUnsafeLinkDropsTheButtonAndKeepsTheMessage() async throws {
+        let client = try await signedIn()
+        push(message("d1").replacingOccurrences(of: "https://example.com/x", with: "JavaScript:void(0)"))
+        push(message("d2").replacingOccurrences(of: "https://example.com/x", with: "myapp://offer/1"))
+        #expect(client.messages.map(\.deliveryId) == ["d1", "d2"])
+        #expect(client.messages.first?.cta == nil)
+        #expect(client.click("d1") == nil)
+        #expect(client.click("d2")?.absoluteString == "myapp://offer/1")
+    }
+
     @Test func testViewedOnceDismissAndClick() async throws {
         let client = try await signedIn()
         push(message("d1"))

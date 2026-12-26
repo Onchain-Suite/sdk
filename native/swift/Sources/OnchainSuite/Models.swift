@@ -62,6 +62,7 @@ public struct InAppMessage: Identifiable, Equatable, Sendable {
         var cta: CallToAction?
         if let c = json["cta"] as? [String: Any],
            let urlString = c["url"] as? String,
+           isSafeLinkURL(urlString),
            let url = URL(string: urlString) {
             cta = CallToAction(label: (c["label"] as? String) ?? "", url: url)
         }
@@ -79,6 +80,18 @@ public struct InAppMessage: Identifiable, Equatable, Sendable {
             dismissible: json["dismissible"] as? Bool
         )
     }
+}
+
+/// False when opening `url` could run script or reach local data. A deny list,
+/// the same one the OnchainSuite API uses, so relative paths and app deep links
+/// (`myapp://offer/1`) keep working. Whitespace, control and invisible format
+/// characters are ignored because URL parsers may drop them.
+func isSafeLinkURL(_ url: String) -> Bool {
+    let ignored = CharacterSet.whitespacesAndNewlines.union(.controlCharacters)
+    var bare = String.UnicodeScalarView()
+    bare.append(contentsOf: url.unicodeScalars.filter { !ignored.contains($0) })
+    let lower = String(bare).lowercased()
+    return !["javascript:", "data:", "vbscript:", "file:", "blob:"].contains { lower.hasPrefix($0) }
 }
 
 /// Live-connection state, as a UI wants to show it.

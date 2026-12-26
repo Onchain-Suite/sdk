@@ -335,6 +335,10 @@ await fetch("https://api.onchainsuite.com/api/v1/inapp/push", {
 The recipient's dApp (running the SDK from **Usage** above) receives it in real
 time — or on next connect if they're offline.
 
+`ctaUrl` can be a web link, a relative path (`/rewards`) or an app deep link
+(`myapp://rewards`). A `javascript:`, `data:`, `vbscript:`, `file:` or `blob:`
+link is refused: the message still shows, without its button.
+
 ## Transactional email (server)
 
 `@onchainsuite/sdk/server` is a server-side client for the Email API: receipts,

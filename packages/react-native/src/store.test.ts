@@ -259,6 +259,19 @@ describe("createInAppStore", () => {
     expect(store.getSnapshot().messages).toHaveLength(2);
   });
 
+  it("click reports but does not open a link with an unsafe scheme", async () => {
+    const { client, fire, reports } = makeFakeClient();
+    const openUrl = vi.fn();
+    const store = createInAppStore(client, { openUrl });
+    fire(
+      "notification",
+      msg("a", { cta: { label: "Go", url: "java\tscript:void(0)" } }),
+    );
+    await store.click("a");
+    expect(reports).toEqual([{ deliveryId: "a", type: "clicked" }]);
+    expect(openUrl).not.toHaveBeenCalled();
+  });
+
   it("click without an openUrl still reports", async () => {
     const { client, fire, reports } = makeFakeClient();
     const store = createInAppStore(client);
