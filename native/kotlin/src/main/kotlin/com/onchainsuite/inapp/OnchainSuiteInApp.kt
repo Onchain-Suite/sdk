@@ -101,12 +101,19 @@ public class OnchainSuiteInApp internal constructor(
     /** Called for each new message, after it is added to [messages]. Runs on a background thread. */
     @Volatile public var onMessage: ((InAppMessage) -> Unit)? = null
 
+    /**
+     * Called when the session can no longer be renewed (after 7 days, or ended on
+     * the server). The user is signed out here: call [identify] or [start] again.
+     * Runs on a background thread.
+     */
+    @Volatile public var onSessionEnded: (() -> Unit)? = null
+
     private val origin = "app://${config.appId}"
     private val userAgent = "onchainsuite-kotlin/$VERSION"
     private val api = ApiClient(config.apiBaseUrl, config.publishableKey, origin, config.httpClient, userAgent)
 
     private var socket: SocketIOConnection? = null
-    @Volatile private var sessionToken: String? = null
+    private var session: SessionKeeper? = null
     private val seen = mutableSetOf<String>()
     private val viewed: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
     /** Bumped on every sign-in and reset, so a stale sign-in cannot win. */
@@ -134,6 +141,7 @@ public class OnchainSuiteInApp internal constructor(
             api.grant(api.publicPost("/api/v1/inapp/identify", buildJsonObject {
                 put("userId", id)
                 put("userToken", token)
+                put("renewable", true)
             }))
         }
     }
@@ -154,6 +162,7 @@ public class OnchainSuiteInApp internal constructor(
             api.grant(api.publicPost("/api/v1/inapp/verify", buildJsonObject {
                 put("walletAddress", wallet)
                 put("signature", signature)
+                put("renewable", true)
             }))
         }
     }
@@ -223,10 +232,10 @@ public class OnchainSuiteInApp internal constructor(
      * re-registering is how a new one is noticed.
      */
     public suspend fun registerDevice(token: String): Unit = withContext(confined) {
-        val session = sessionToken ?: throw usage("Call identify() or start() before registerDevice()")
+        val current = session ?: throw usage("Call identify() or start() before registerDevice()")
         val trimmed = token.trim()
         if (trimmed.isEmpty()) throw usage("A device token is required")
-        api.sessionCall("/api/v1/inapp/push/device", "POST", session, buildJsonObject {
+        api.sessionCall("/api/v1/inapp/push/device", "POST", current.fresh(), buildJsonObject {
             put("token", trimmed)
             put("platform", "android")
             put("appId", config.appId)
@@ -235,10 +244,10 @@ public class OnchainSuiteInApp internal constructor(
 
     /** Stops OS notifications to this device. Call before [reset] on logout. */
     public suspend fun unregisterDevice(token: String): Unit = withContext(confined) {
-        val session = sessionToken ?: return@withContext
+        val current = session ?: return@withContext
         val trimmed = token.trim()
         if (trimmed.isEmpty()) return@withContext
-        api.sessionCall("/api/v1/inapp/push", "DELETE", session, buildJsonObject { put("token", trimmed) })
+        api.sessionCall("/api/v1/inapp/push", "DELETE", current.fresh(), buildJsonObject { put("token", trimmed) })
     }
 
     // endregion
@@ -280,9 +289,15 @@ public class OnchainSuiteInApp internal constructor(
     private fun openSocket(grant: ApiClient.SessionGrant, gen: Int) {
         val url = socketUrl(grant.wsUrl, config.apiBaseUrl)
             ?: throw OnchainSuiteException(0, "BAD_RESPONSE", "Bad gateway URL: ${grant.wsUrl}")
-        sessionToken = grant.token
         val request = Request.Builder().url(url).header("Origin", origin).header("User-Agent", userAgent).build()
         val socket = SocketIOConnection(request, buildJsonObject { put("token", grant.token) }, scope, makeTransport)
+        val session = SessionKeeper(
+            grant, api, scope, now,
+            onRenewed = { token -> if (gen == generation) useRenewedToken(socket, token) },
+            onEnded = { if (gen == generation) sessionEnded() },
+        )
+        this.session = session
+        socket.beforeReconnect = { session.fresh() }
 
         socket.onConnect = {
             if (gen == generation) {
@@ -304,7 +319,10 @@ public class OnchainSuiteInApp internal constructor(
         socket.onDisconnect = { reason ->
             if (gen == generation && _identity.value != null) {
                 _status.value = ConnectionStatus.DISCONNECTED
-                if (reason == DisconnectReason.SERVER_DISCONNECT) {
+                if (reason == DisconnectReason.SERVER_DISCONNECT && session.checkAfterClose()) {
+                    // Renewing opens the connection again, or says the session has ended.
+                    scope.launch { session.fresh() }
+                } else if (reason == DisconnectReason.SERVER_DISCONNECT) {
                     _lastError.value = OnchainSuiteException(
                         0, "SERVER_DISCONNECT",
                         "The server closed the session. Check that $origin is an allowed origin for this key's environment.",
@@ -362,10 +380,27 @@ public class OnchainSuiteInApp internal constructor(
         }
     }
 
+    private fun useRenewedToken(socket: SocketIOConnection, token: String) {
+        val auth = buildJsonObject { put("token", token) }
+        socket.auth = auth
+        if (socket.isConnected) socket.emit("RENEW", auth) else if (socket.stopped) socket.connect()
+    }
+
+    private fun sessionEnded() {
+        generation++
+        closeSession()
+        _identity.value = null
+        _messages.value = emptyList()
+        _lastError.value = OnchainSuiteException(401, "SESSION_ENDED", "The session has ended: sign in again")
+        _status.value = ConnectionStatus.IDLE
+        onSessionEnded?.let { cb -> runCatching { cb() } }
+    }
+
     private fun closeSession() {
         socket?.disconnect()
         socket = null
-        sessionToken = null
+        session?.close()
+        session = null
         seen.clear()
         viewed.clear()
         expiryJob?.cancel()

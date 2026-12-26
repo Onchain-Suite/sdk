@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -26,9 +27,15 @@ internal class ApiClient(
     private val http: OkHttpClient,
     private val userAgent: String,
 ) {
-    data class SessionGrant(val token: String, val wsUrl: String)
+    class SessionGrant(
+        val token: String,
+        val wsUrl: String,
+        /** Only from servers that support renewing. */
+        val expiresInSeconds: Long?,
+        val renewalToken: String?,
+    )
 
-    /** A publishable-key call (`identify`, `challenge`, `verify`). */
+    /** A publishable-key call (sign-in and session renewal). */
     suspend fun publicPost(path: String, body: JsonObject): JsonObject =
         send(path, "POST", body, "x-publishable-key" to publishableKey)
 
@@ -40,7 +47,12 @@ internal class ApiClient(
     fun grant(data: JsonObject): SessionGrant {
         val token = (data["token"] as? JsonPrimitive)?.contentOrNull
         if (token.isNullOrEmpty()) throw OnchainSuiteException(0, "BAD_RESPONSE", "The API returned no session token")
-        return SessionGrant(token, (data["wsUrl"] as? JsonPrimitive)?.contentOrNull.orEmpty())
+        return SessionGrant(
+            token,
+            (data["wsUrl"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+            (data["expiresIn"] as? JsonPrimitive)?.longOrNull,
+            (data["renewalToken"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() },
+        )
     }
 
     fun url(path: String): String = baseUrl.trimEnd('/') + path

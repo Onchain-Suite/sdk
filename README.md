@@ -854,8 +854,21 @@ In-App**.
 - `identify({ userId, userToken }) → Promise<void>` — sign in a user without a wallet (see **Users without wallets**).
 - `reset() → Promise<void>` — log out: turn off OS notifications for this browser, disconnect, forget the user.
 - `stop()` — disconnect + clear toasts.
-- `on(event, cb) → unsubscribe` — `"notification" | "connected" | "disconnected" | "error"`.
+- `on(event, cb) → unsubscribe` — `"notification" | "connected" | "disconnected" | "error" | "session_ended"`.
 - `report(notification, type)` — `"delivered" | "viewed" | "dismissed" | "clicked"`.
+
+#### How long a sign-in lasts
+
+The SDK renews its session by itself, so an open page stays signed in without asking again. Each session token lasts an hour, and one sign-in can be renewed for up to 7 days. After that, or if the session is ended on the server, you get `session_ended`. Sign the person in again when it suits your page:
+
+```ts
+os.on("session_ended", async () => {
+  await os.start();                                  // a wallet: asks for a signature
+  // or: await os.identify({ userId, userToken });   // a fresh userToken from your server
+});
+```
+
+`reset()` and `stop()` end the session on the server too.
 
 ### Notification shape
 

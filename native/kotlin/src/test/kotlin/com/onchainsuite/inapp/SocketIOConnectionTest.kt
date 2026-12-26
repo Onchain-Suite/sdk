@@ -58,6 +58,22 @@ class SocketIOConnectionTest {
         runCurrent()
     }
 
+    @Test fun reconnectsWithTheNewestToken() = runTest {
+        val socket = make()
+        socket.beforeReconnect = { socket.auth = buildJsonObject { put("token", "renewed") } }
+        socket.connect()
+        handshake()
+        last.drop()
+        runCurrent()
+        advanceTimeBy(20)
+        runCurrent()
+        assertEquals(2, transports.size)
+        last.receive("""0{"sid":"x"}""")
+        runCurrent()
+        assertEquals("""40{"token":"renewed"}""", last.sent.first())
+        socket.disconnect()
+    }
+
     @Test fun handshakeSendsAuthThenConnects() = runTest {
         val socket = make()
         var connected = 0

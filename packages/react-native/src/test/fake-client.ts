@@ -3,7 +3,12 @@ import { vi } from "vitest";
 import type { EventType, Notification } from "@onchainsuite/sdk";
 import type { InAppClient } from "../store";
 
-type Event = "notification" | "connected" | "disconnected" | "error";
+type Event =
+  | "notification"
+  | "connected"
+  | "disconnected"
+  | "error"
+  | "session_ended";
 
 /** A fake core client: records calls and lets tests fire its events. */
 export function makeFakeClient() {

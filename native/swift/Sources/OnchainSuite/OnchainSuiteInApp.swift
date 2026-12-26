@@ -72,13 +72,17 @@ public final class OnchainSuiteInApp: ObservableObject {
     /// apps that do not observe `messages`.
     public var onMessage: ((InAppMessage) -> Void)?
 
+    /// Called when the session can no longer be renewed (after 7 days, or ended
+    /// on the server). The user is signed out here: call `identify` or `start` again.
+    public var onSessionEnded: (() -> Void)?
+
     private let config: Configuration
     private let api: APIClient
     private let makeTransport: TransportFactory
     private let now: () -> Date
 
     private var socket: SocketIOConnection?
-    private var sessionToken: String?
+    private var session: SessionKeeper?
     private var seen = Set<String>()
     private var viewed = Set<String>()
     /// Bumped on every sign-in and reset, so a stale sign-in cannot win.
@@ -121,7 +125,7 @@ public final class OnchainSuiteInApp: ObservableObject {
             throw Self.usage("identify(): userToken is required: sign one on your server with your user signing secret")
         }
         try await signIn(.user(userId: id)) {
-            let data = try await self.api.publicPost("/api/v1/inapp/identify", ["userId": id, "userToken": token])
+            let data = try await self.api.publicPost("/api/v1/inapp/identify", ["userId": id, "userToken": token, "renewable": true])
             return try self.api.grant(from: data)
         }
     }
@@ -141,7 +145,7 @@ public final class OnchainSuiteInApp: ObservableObject {
             }
             let signature = try await sign(message, wallet)
             let data = try await self.api.publicPost(
-                "/api/v1/inapp/verify", ["walletAddress": wallet, "signature": signature]
+                "/api/v1/inapp/verify", ["walletAddress": wallet, "signature": signature, "renewable": true]
             )
             return try self.api.grant(from: data)
         }
@@ -203,13 +207,13 @@ public final class OnchainSuiteInApp: ObservableObject {
 
     /// Registers an APNs token already in hex.
     public func registerDevice(token: String) async throws {
-        guard let session = sessionToken else {
+        guard let session else {
             throw Self.usage("Call identify() or start() before registerDevice()")
         }
         let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw Self.usage("A device token is required") }
         try await api.sessionCall(
-            "/api/v1/inapp/push/device", method: "POST", token: session,
+            "/api/v1/inapp/push/device", method: "POST", token: await session.fresh(),
             ["token": trimmed, "platform": "ios", "appId": config.appId]
         )
     }
@@ -220,10 +224,10 @@ public final class OnchainSuiteInApp: ObservableObject {
     }
 
     public func unregisterDevice(token: String) async throws {
-        guard let session = sessionToken else { return }
+        guard let session else { return }
         let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        try await api.sessionCall("/api/v1/inapp/push", method: "DELETE", token: session, ["token": trimmed])
+        try await api.sessionCall("/api/v1/inapp/push", method: "DELETE", token: await session.fresh(), ["token": trimmed])
     }
 
     // MARK: - internals
@@ -262,13 +266,28 @@ public final class OnchainSuiteInApp: ObservableObject {
         guard let url = socketURL(wsUrl: grant.wsUrl, apiBaseURL: config.apiBaseURL) else {
             throw OnchainSuiteError(status: 0, code: "BAD_RESPONSE", message: "Bad gateway URL: \(grant.wsUrl)")
         }
-        sessionToken = grant.token
+        let session = SessionKeeper(grant: grant, api: api, now: now)
+        self.session = session
         let socket = SocketIOConnection(
             url: url,
             headers: ["Origin": "app://\(config.appId)", "User-Agent": "onchainsuite-swift/\(Self.version)"],
             auth: ["token": grant.token],
             makeTransport: makeTransport
         )
+        session.onRenewed = { [weak self, weak socket] token in
+            guard let self, let socket, gen == self.generation else { return }
+            socket.auth = ["token": token]
+            if socket.isConnected {
+                socket.emit("RENEW", ["token": token])
+            } else if socket.stopped {
+                socket.connect()
+            }
+        }
+        session.onEnded = { [weak self] in
+            guard let self, gen == self.generation else { return }
+            self.sessionEnded()
+        }
+        socket.beforeReconnect = { [weak session] in await session?.fresh() }
         socket.onConnect = { [weak self, weak socket] in
             guard let self, let socket, gen == self.generation else { return }
             var register = [String: Any]()
@@ -283,9 +302,14 @@ public final class OnchainSuiteInApp: ObservableObject {
                 self.resumeWaiters()
             }
         }
-        socket.onDisconnect = { [weak self] reason in
+        socket.onDisconnect = { [weak self, weak session] reason in
             guard let self, gen == self.generation, self.identity != nil else { return }
             self.status = .disconnected
+            // Renewing opens the connection again, or says the session has ended.
+            if reason == .serverDisconnect, let session, session.checkAfterClose() {
+                Task { await session.fresh() }
+                return
+            }
             if reason == .serverDisconnect {
                 self.lastError = OnchainSuiteError(
                     status: 0, code: "SERVER_DISCONNECT",
@@ -370,10 +394,23 @@ public final class OnchainSuiteInApp: ObservableObject {
         }
     }
 
+    private func sessionEnded() {
+        generation += 1
+        closeSession()
+        identity = nil
+        messages = []
+        lastError = OnchainSuiteError(
+            status: 401, code: "SESSION_ENDED", message: "The session has ended: sign in again"
+        )
+        status = .idle
+        onSessionEnded?()
+    }
+
     private func closeSession() {
         socket?.disconnect()
         socket = nil
-        sessionToken = nil
+        session?.close()
+        session = nil
         seen.removeAll()
         viewed.removeAll()
         expiryTask?.cancel()

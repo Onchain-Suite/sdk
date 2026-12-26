@@ -97,7 +97,8 @@ internal enum class DisconnectReason(val text: String) {
  */
 internal class SocketIOConnection(
     private val request: Request,
-    private val auth: JsonObject,
+    /** Sent on every connect, so set it to the newest token. */
+    var auth: JsonObject,
     private val scope: CoroutineScope,
     private val makeTransport: TransportFactory,
     private val reconnectDelayMs: (Int) -> Long = ::defaultBackoffMs,
@@ -111,7 +112,11 @@ internal class SocketIOConnection(
         private set
 
     private var transport: WebSocketTransport? = null
-    private var stopped = false
+    /** The connection ended for good: only [connect] opens it again. */
+    var stopped = false
+        private set
+    /** Runs before each reconnect: the token may have run out in the meantime. */
+    var beforeReconnect: (suspend () -> Unit)? = null
     private var attempts = 0
     private var pingWatchdog: Job? = null
     private var reconnectJob: Job? = null
@@ -257,6 +262,8 @@ internal class SocketIOConnection(
         val wait = reconnectDelayMs(attempts++)
         reconnectJob = scope.launch {
             delay(wait.coerceAtLeast(0))
+            if (stopped) return@launch
+            beforeReconnect?.invoke()
             if (!stopped) open()
         }
     }

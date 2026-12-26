@@ -79,6 +79,7 @@ final class InAppClientTests {
         #expect(call.request.value(forHTTPHeaderField: "Origin") == "app://com.example.app")
         #expect(call.body["userId"] as? String == "user_1")
         #expect(call.body["userToken"] as? String == "jwt")
+        #expect(call.body["renewable"] as? Bool == true)
 
         let socket = recorder.last!
         #expect(socket.request.url?.absoluteString == "wss://api.example.com/api/v1/inapp/register/?EIO=4&transport=websocket")
@@ -86,6 +87,131 @@ final class InAppClientTests {
         #expect(socket.sent.contains(#"40{"token":"sess"}"#))
         let register = try #require(socket.events.first { $0.name == "REGISTER" })
         #expect(register.payload["walletAddress"] == nil, "a web2 user sends no wallet")
+    }
+
+    // MARK: - session renewal
+
+    /// Answers like a server that can renew: tokens t1, t2, … with r1, r2, …
+    private func renewableServer(renewStatus: @escaping () -> Int = { 201 }) {
+        let base = StubURLProtocol.handler!
+        nonisolated(unsafe) var n = 0
+        StubURLProtocol.handler = { request in
+            switch request.url?.path {
+            case "/api/v1/inapp/session/end":
+                return (201, ["success": true, "data": ["ended": true]])
+            case "/api/v1/inapp/session/renew" where renewStatus() != 201:
+                return (renewStatus(), ["success": false, "error": ["code": "X", "message": "no"]])
+            case "/api/v1/inapp/identify", "/api/v1/inapp/session/renew":
+                n += 1
+                return (201, ["success": true, "data": [
+                    "token": "t\(n)", "wsUrl": "/api/v1/inapp/register", "expiresIn": 3600, "renewalToken": "r\(n)",
+                ]])
+            default:
+                return base(request)
+            }
+        }
+    }
+
+    private func calls(_ path: String) -> [StubURLProtocol.Recorded] {
+        StubURLProtocol.requests.filter { $0.request.url?.path == "/api/v1/inapp" + path }
+    }
+
+    private func eventually(_ what: Comment, _ check: () -> Bool) async {
+        for _ in 0..<2000 where !check() { try? await Task.sleep(nanoseconds: 1_000_000) }
+        #expect(check(), what)
+    }
+
+    @Test func testRenewsADueTokenForThePushCallAndTheOpenConnection() async throws {
+        renewableServer()
+        let client = try await signedIn()
+        clock = clock.addingTimeInterval(3000)
+        async let a: Void = client.registerDevice(token: "a1")
+        async let b: Void = client.registerDevice(token: "b2")
+        _ = try await (a, b)
+        #expect(calls("/session/renew").count == 1, "each renewal token works once")
+        #expect(calls("/session/renew").first?.body["renewalToken"] as? String == "r1")
+        #expect(calls("/push/device").allSatisfy {
+            $0.request.value(forHTTPHeaderField: "Authorization") == "Bearer t2"
+        })
+        #expect(recorder.transports.count == 1)
+        #expect(recorder.last!.events.contains { $0.name == "RENEW" && $0.payload["token"] as? String == "t2" })
+        #expect(client.status == .connected)
+    }
+
+    @Test func testComesBackAfterSleepingPastTheTokensEnd() async throws {
+        renewableServer()
+        let client = try await signedIn()
+        clock = clock.addingTimeInterval(18_000)
+        recorder.last!.receive("41")
+        #expect(client.status == .disconnected)
+        #expect(client.lastError == nil)
+        await recorder.waitFor(2)
+        recorder.last!.acceptSession()
+        #expect(recorder.last!.sent.contains(#"40{"token":"t2"}"#))
+        #expect(client.status == .connected)
+        #expect(client.identity == .user(userId: "user_1"))
+    }
+
+    @Test func testSignsOutWhenTheSessionCannotBeRenewed() async throws {
+        renewableServer(renewStatus: { 401 })
+        let client = try await signedIn()
+        var ended = 0
+        client.onSessionEnded = { ended += 1 }
+        clock = clock.addingTimeInterval(18_000)
+        recorder.last!.receive("41")
+        await eventually("session ended") { ended == 1 }
+        #expect(client.identity == nil)
+        #expect(client.status == .idle)
+        #expect((client.lastError as? OnchainSuiteError)?.code == "SESSION_ENDED")
+        await #expect(throws: OnchainSuiteError.self) { try await client.registerDevice(token: "a1") }
+    }
+
+    @Test func testDoesNotFightAServerThatRefusesANewSession() async throws {
+        renewableServer()
+        let client = try await signedIn()
+        recorder.last!.receive("41")
+        try await Task.sleep(nanoseconds: 50_000_000)
+        #expect(calls("/session/renew").isEmpty)
+        #expect(client.lastError != nil)
+    }
+
+    @Test func testChecksInWhenTheServerEndsTheSessionElsewhere() async throws {
+        renewableServer(renewStatus: { 401 })
+        let client = try await signedIn()
+        clock = clock.addingTimeInterval(600)
+        recorder.last!.receive("41")
+        await eventually("session ended") { client.identity == nil }
+        #expect(client.status == .idle)
+    }
+
+    @Test func testABusyServerDoesNotSignTheUserOut() async throws {
+        renewableServer(renewStatus: { 503 })
+        let client = try await signedIn()
+        var ended = 0
+        client.onSessionEnded = { ended += 1 }
+        clock = clock.addingTimeInterval(3000)
+        try await client.registerDevice(token: "a1")
+        #expect(calls("/push/device").first?.request.value(forHTTPHeaderField: "Authorization") == "Bearer t1")
+        #expect(ended == 0)
+        #expect(client.identity == .user(userId: "user_1"))
+    }
+
+    @Test func testLogoutEndsTheSessionOnTheServer() async throws {
+        renewableServer()
+        let client = try await signedIn()
+        await client.reset()
+        await eventually("session end call") { self.calls("/session/end").count == 1 }
+        #expect(calls("/session/end").first?.body["renewalToken"] as? String == "r1")
+    }
+
+    @Test func testAServerThatCannotRenewWorksAsBefore() async throws {
+        let client = try await signedIn()
+        clock = clock.addingTimeInterval(86_400)
+        try await client.registerDevice(token: "a1")
+        await client.reset()
+        try await Task.sleep(nanoseconds: 50_000_000)
+        #expect(calls("/session/renew").isEmpty)
+        #expect(calls("/session/end").isEmpty)
     }
 
     @Test func testIdentifyRequiresAToken() async {
