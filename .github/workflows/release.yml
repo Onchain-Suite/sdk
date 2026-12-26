@@ -15,9 +15,15 @@ name: Release
 #   S3 + CloudFront — for the no-build <script> loader the dashboard hands out;
 #                    served from cdn.onchainsuite.com, a host WE control (see below).
 #
+# Approval: the job runs in the `release` environment. Add required reviewers under
+# Settings → Environments → release and every run waits for one of them before it
+# starts. Without that setting the environment exists but nothing is held.
+# Full setup, including the AWS and npm side: infra/cdn/README.md.
+#
 # One-time setup (NO stored credentials — both halves publish via GitHub OIDC):
 #   - npm: configure a Trusted Publisher on npmjs.com for @onchainsuite/sdk →
-#          GitHub Actions, org `onchainsuite`, repo `sdk`, workflow `release.yml`.
+#          GitHub Actions, org `onchainsuite`, repo `sdk`, workflow `release.yml`,
+#          environment `release`.
 #          No NPM_TOKEN. (Package settings → Publishing access → Trusted Publisher.)
 #   - variable `AWS_ROLE_ARN`          IAM role assumed via GitHub OIDC — NO stored AWS
 #                                      keys. Scoped to s3:PutObject on the bucket +
@@ -43,9 +49,17 @@ permissions:
   contents: write # push the version commit + tag, create the Release
   id-token: write # mint the OIDC token that assumes the AWS role (no stored keys)
 
+# One release at a time; a second run queues instead of racing for the version.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
+    # Renaming this also changes the OIDC subject: update infra/cdn/oidc.tf and the
+    # npm Trusted Publishers with it.
+    environment: release
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -64,6 +78,25 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # Everything that can fail must fail BEFORE npm publish, which cannot be undone.
+      # An approval can take hours: if the branch moved meanwhile, the version push
+      # after publishing would be rejected, so stop here instead.
+      - name: Check the branch has not moved since this run started
+        run: |
+          git fetch --no-tags origin "$GITHUB_REF"
+          if [ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ]; then
+            echo "::error::$GITHUB_REF_NAME moved since this run started. Start a new release run."
+            exit 1
+          fi
+      # Same reason: prove the CDN role can be assumed now. The credentials are not
+      # exported, so the build and publish scripts below never see them.
+      - name: Check the CDN role can be assumed
+        if: ${{ vars.AWS_ROLE_ARN != '' && vars.CDN_S3_BUCKET != '' }}
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          output-env-credentials: false
       - name: Configure git identity
         run: |
           git config user.name  "github-actions[bot]"
@@ -140,6 +173,7 @@ jobs:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
       - name: Publish inapp.js to CDN (S3 + CloudFront)
+        id: cdn
         env:
           S3_BUCKET: ${{ vars.CDN_S3_BUCKET }}
           CF_DISTRIBUTION_ID: ${{ vars.CDN_CF_DISTRIBUTION_ID }}
@@ -155,8 +189,11 @@ jobs:
           CT="text/javascript; charset=utf-8"
 
           # Immutable versioned object — safe to cache forever because the URL
-          # changes on every release.
-          aws s3 cp dist/inapp.js "s3://${S3_BUCKET}/inapp-${VERSION}.js" \
+          # changes on every release. --if-none-match makes S3 refuse to replace an
+          # existing one: customers pin this file by hash, so new bytes at the same
+          # URL would stop the SDK loading on their sites.
+          aws s3api put-object --bucket "$S3_BUCKET" --key "inapp-${VERSION}.js" \
+            --body dist/inapp.js --if-none-match '*' \
             --content-type "$CT" \
             --cache-control "public, max-age=31536000, immutable"
 
@@ -173,8 +210,20 @@ jobs:
             fi
           fi
 
-          # SRI hash for the versioned file, so the snippet can add integrity=.
+          # SRI hash for the versioned file, and the install tag that uses it. Printed
+          # here and in the GitHub Release; copy it into README.md after a stable release.
           SRI="sha384-$(openssl dgst -sha384 -binary dist/inapp.js | openssl base64 -A)"
+          {
+            echo "Browser install tag for this version:"
+            echo ""
+            echo '```html'
+            echo "<script src=\"https://cdn.onchainsuite.com/inapp-${VERSION}.js\""
+            echo "        integrity=\"${SRI}\""
+            echo "        crossorigin=\"anonymous\""
+            echo "        data-key=\"pk_live_yourorg_xxx\"></script>"
+            echo '```'
+          } > "$RUNNER_TEMP/install-tag.md"
+          echo "install_tag=$RUNNER_TEMP/install-tag.md" >> "$GITHUB_OUTPUT"
           {
             echo "### CDN upload (S3 + CloudFront → cdn.onchainsuite.com)"
             echo ""
@@ -183,13 +232,20 @@ jobs:
               && echo "- Stable alias \`inapp.js\` → moved to ${VERSION} (+ CloudFront invalidation)" \
               || echo "- Stable alias \`inapp.js\` → unchanged (beta stays pinned-only)"
             echo "- SRI: \`${SRI}\`"
+            echo ""
+            cat "$RUNNER_TEMP/install-tag.md"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INSTALL_TAG: ${{ steps.cdn.outputs.install_tag }}
         run: |
           PRE=""
           [ "${{ steps.v.outputs.dist_tag }}" = "beta" ] && PRE="--prerelease"
+          # With --generate-notes, --notes text goes above the generated list.
+          NOTES=""
+          [ -n "$INSTALL_TAG" ] && NOTES="$(cat "$INSTALL_TAG")"
           gh release create "v${{ steps.v.outputs.version }}" \
             --title "v${{ steps.v.outputs.version }}" \
+            --notes "$NOTES" \
             --generate-notes $PRE

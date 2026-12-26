@@ -31,7 +31,7 @@ Two object shapes (the workflow produces both):
 
 | Object | `Cache-Control` | When it moves |
 |---|---|---|
-| `inapp-<version>.js` | `public, max-age=31536000, immutable` | every release — customers pin this |
+| `inapp-<version>.js` | `public, max-age=31536000, immutable` | every release — customers pin this by hash, so it is written once and never replaced |
 | `inapp.js` (stable alias) | `public, max-age=300` | **stable releases only** (never beta); its CloudFront path is invalidated so the move is prompt |
 
 ## Provision — Terraform (recommended)
@@ -125,9 +125,26 @@ Then in this repo → Settings → Secrets and variables → Actions → **Varia
 | variable | `CDN_CF_DISTRIBUTION_ID`  | the distribution id                |
 
 Until `AWS_ROLE_ARN` + `CDN_S3_BUCKET` exist, the workflow's CDN step skips with a
-warning instead of failing. The trust policy is locked to `refs/heads/main` by default
-(`github_allowed_sub` in `oidc.tf`) — widen it there if you ever release from tags or a
-GitHub environment.
+warning instead of failing. The trust policy accepts only the `release` environment
+(`github_allowed_sub` in `oidc.tf`) on `refs/heads/main`.
+
+### Release approval — the `release` environment
+
+`release.yml` runs in a GitHub environment named `release`. Set it up once, in this order:
+
+1. Repo → **Settings → Environments → New environment** → name it `release`. Tick
+   **Required reviewers** and add who may approve; consider **Prevent self-review** if
+   there is more than one. Under **Deployment branches and tags** choose **Selected
+   branches and tags** and add `main`. If the environment is missing, GitHub creates it
+   on the first run with no reviewers, and nothing waits.
+2. Once the workflow with `environment: release` is on `main`, run `terraform apply` in
+   this directory. Naming an environment changes the OIDC subject
+   from `…:ref:refs/heads/main` to `…:environment:release`, and the old trust policy
+   refuses the new one. Until this is applied a release stops at "Check the CDN role can
+   be assumed", before anything is published.
+3. npmjs.com → each package → **Trusted Publisher** → set **Environment** to `release`
+   (npm may ask you to delete the entry and add it again). This makes npm refuse a run
+   that skipped the environment.
 
 ### npm publishing — Trusted Publishing (OIDC, no NPM_TOKEN)
 
@@ -138,7 +155,7 @@ the future-proof path). One-time, on npmjs.com:
 1. Package `@onchainsuite/sdk` → **Settings → Publishing access → Trusted Publisher →
    Add GitHub Actions**.
 2. Fill in: **Organization/User** `onchainsuite`, **Repository** `sdk`, **Workflow
-   filename** `release.yml` (environment blank).
+   filename** `release.yml`, **Environment** `release`.
 3. Save. That's it — no `NPM_TOKEN` secret anywhere. The workflow already has
    `id-token: write` and bumps npm to a version that supports OIDC; `npm publish` then
    exchanges the GitHub token for a short-lived npm credential and attaches provenance.
@@ -172,7 +189,8 @@ write`). OIDC is preferred — no key to leak or rotate.
 ## Seed it now, and test in prod immediately
 
 Don't wait for a release — push the current build by hand (needs the AWS CLI configured
-with the same permissions):
+with the same permissions). It will not replace a version that is already published with
+different bytes, because customers pin those files by hash:
 
 ```bash
 export CDN_S3_BUCKET=onchainsuite-cdn
@@ -194,6 +212,7 @@ curl -sSI https://cdn.onchainsuite.com/inapp-0.3.0.js | grep -i cache-control
 #   cache-control: public, max-age=31536000, immutable
 
 # SRI hash (paste into integrity= if you want it on the snippet):
+# The release job prints it too, in the run summary and the GitHub Release.
 curl -s https://cdn.onchainsuite.com/inapp-0.3.0.js | openssl dgst -sha384 -binary | openssl base64 -A
 
 curl -sS -o /dev/null -w '%{http_code}\n' https://cdn.onchainsuite.com/nope.js   # 403/404

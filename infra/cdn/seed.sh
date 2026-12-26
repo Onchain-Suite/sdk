@@ -2,7 +2,9 @@
 # Build dist/inapp.js and push it to the CDN (S3 origin behind CloudFront) by hand.
 #
 # Use this to (a) seed the bucket so cdn.onchainsuite.com serves a file BEFORE the
-# release workflow has run, and (b) re-seed / hotfix without cutting a release.
+# release workflow has run, and (b) finish an upload that failed after npm publish.
+# It never replaces an existing inapp-<version>.js with different bytes: customers
+# pin that file by hash. To ship a fix, cut a patch release.
 # Normal releases upload automatically via .github/workflows/release.yml.
 #
 # Needs the AWS CLI configured (env or `aws configure`) with s3:PutObject on the
@@ -22,9 +24,20 @@ npm run build
 test -f dist/inapp.js || { echo "dist/inapp.js missing after build" >&2; exit 1; }
 
 # Immutable versioned object — the URL changes every release, so cache it forever.
-aws s3 cp dist/inapp.js "s3://${BUCKET}/inapp-${VERSION}.js" \
+# --if-none-match: S3 refuses the write when the object already exists.
+if ! OUT="$(aws s3api put-object --bucket "$BUCKET" --key "inapp-${VERSION}.js" \
+  --body dist/inapp.js --if-none-match '*' \
   --content-type "$CT" \
-  --cache-control "public, max-age=31536000, immutable"
+  --cache-control "public, max-age=31536000, immutable" 2>&1)"; then
+  case "$OUT" in *PreconditionFailed*) ;; *) echo "$OUT" >&2; exit 1 ;; esac
+  LIVE="$(mktemp)"
+  curl -fsS -o "$LIVE" "https://cdn.onchainsuite.com/inapp-${VERSION}.js"
+  if ! cmp -s "$LIVE" dist/inapp.js; then
+    echo "inapp-${VERSION}.js is already published with different contents; not replacing it. Cut a patch release." >&2
+    exit 1
+  fi
+  echo "inapp-${VERSION}.js already published, unchanged"
+fi
 
 # Stable alias — short TTL. Never point it at a prerelease: a beta must stay
 # pinned-only so cdn.onchainsuite.com/inapp.js never serves one to production.
