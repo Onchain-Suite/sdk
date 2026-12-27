@@ -282,7 +282,7 @@ export async function call(fn: () => Promise<unknown>): Promise<CallToolResult> 
         retry_after: e.retryAfter ?? null,
         ...(hint(e) ? { hint: hint(e) } : {}),
       };
-      return { isError: true, content: [{ type: "text", text: JSON.stringify({ error }, null, 2) }] };
+      return { ...json({ error }), isError: true };
     }
     const message = e instanceof Error ? e.message : String(e);
     return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: { code: "INVALID_INPUT", message } }) }] };

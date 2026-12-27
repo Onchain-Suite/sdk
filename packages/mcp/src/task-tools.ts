@@ -354,7 +354,6 @@ const num = (v: unknown): number | null => (typeof v === "number" && Number.isFi
 const str = (v: unknown): string | undefined => (typeof v === "string" && v.length > 0 ? v : undefined);
 const pick = (o: Json, keys: string[]) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]]));
 
-
 const error = (code: string, message: string): CallToolResult => ({
   isError: true,
   content: [{ type: "text", text: JSON.stringify({ error: { code, message } }) }],

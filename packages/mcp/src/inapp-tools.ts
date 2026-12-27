@@ -15,7 +15,6 @@ import { call } from "./tools.js";
  * the token) acts.
  */
 
-
 // Factories, not shared instances: a reused zod schema is emitted as a JSON
 // Schema `$ref`, which some MCP clients do not resolve.
 const userId = () =>
