@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 
 /**
  * The IIFE/browser entry (bundled to dist/inapp.js) must, on load: expose the
@@ -29,6 +29,20 @@ describe("browser IIFE entry", () => {
 
   it("auto-inits window.onchainsuite from the loader tag's data-key", () => {
     const g = globalThis as any;
+    expect(g.onchainsuite).toBeInstanceOf(g.OnchainSuite);
+  });
+
+  it("finds the versioned CDN file's tag without a marker (async / defer)", async () => {
+    const g = globalThis as any;
+    document.body.innerHTML = "";
+    delete g.onchainsuite;
+    const s = document.createElement("script");
+    s.type = "text/plain"; // inert: jsdom must not try to load it
+    s.setAttribute("src", "https://cdn.example.test/inapp-1.2.3.js");
+    s.dataset.key = "pk_test_versioned";
+    document.body.appendChild(s);
+    vi.resetModules();
+    await import("./browser");
     expect(g.onchainsuite).toBeInstanceOf(g.OnchainSuite);
   });
 });

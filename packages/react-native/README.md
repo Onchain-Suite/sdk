@@ -99,7 +99,7 @@ Pass `signMessage` to the provider (from WalletConnect, Privy, Dynamic, a Solana
 
 - `markViewed(deliveryId)` reports `viewed`, once per message however often you call it.
 - `dismiss(deliveryId)` reports `dismissed` and removes the message.
-- `click(deliveryId)` reports `clicked` and opens the CTA url.
+- `click(deliveryId)` reports `clicked` and opens the CTA url. Web links and deep links (`myapp://…`) open; `javascript:`, `data:`, `vbscript:`, `file:` and `blob:` do not.
 
 ```tsx
 import { useEffect } from "react";

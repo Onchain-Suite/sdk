@@ -90,7 +90,7 @@ try await inApp.start(walletAddress: address)
 
 - `markViewed(deliveryId)` reports `viewed`, once per message however often you call it.
 - `dismiss(deliveryId)` reports `dismissed` and removes the message.
-- `click(deliveryId)` reports `clicked` and returns the CTA URL for you to open. It does not remove the message.
+- `click(deliveryId)` reports `clicked` and returns the CTA URL for you to open. It does not remove the message. Web links, relative paths and deep links (`myapp://…`) are returned as sent; a message whose link uses a `javascript:`, `data:`, `vbscript:`, `file:` or `blob:` scheme arrives without its CTA.
 
 `delivered` is reported for you when a message arrives.
 

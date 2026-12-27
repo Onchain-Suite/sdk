@@ -12,6 +12,7 @@
  *   - "report once" bookkeeping, so re-renders never double-count `viewed`.
  */
 import type { EventType, Notification, OnchainSuite } from "@onchainsuite/sdk";
+import { isSafeLinkUrl } from "./link.js";
 
 /** Live-connection state, as a UI wants to show it. */
 export type ConnectionStatus =
@@ -271,7 +272,7 @@ export function createInAppStore(
       if (!n) return;
       client.report(n, "clicked");
       const url = n.cta?.url;
-      if (url && options.openUrl) await options.openUrl(url);
+      if (url && options.openUrl && isSafeLinkUrl(url)) await options.openUrl(url);
     },
 
     pruneExpired,

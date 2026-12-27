@@ -239,6 +239,26 @@ class OnchainSuiteInAppTest {
         c.close()
     }
 
+    @Test fun linkCheckKeepsDeepLinksAndRefusesScriptSchemes() {
+        for (ok in listOf("https://x.io/a", "http://localhost:3000", "/rewards", "rewards?u=javascript:1", "myapp://offer/1", "mailto:a@b.co", "wc:abc")) {
+            assertTrue(isSafeLinkUrl(ok), ok)
+        }
+        for (bad in listOf("javascript:x", " JaVaScRiPt:x", "java\tscript:x", "java\nscript:x", "\u0001javascript:x", "javascript\u200b:x", "data:text/html,x", "VBScript:x", "file:///x", "blob:https://x.io/1")) {
+            assertTrue(!isSafeLinkUrl(bad), bad)
+        }
+    }
+
+    @Test fun unsafeLinkDropsTheButtonAndKeepsTheMessage() = runBlocking {
+        val c = signedIn()
+        gw.push(message("d1").replace("https://example.com/x", "JavaScript:void(0)"))
+        gw.push(message("d2").replace("https://example.com/x", "myapp://offer/1"))
+        eventually("two messages") { c.messages.value.size == 2 }
+        assertNull(c.messages.value.first().cta)
+        assertNull(c.click("d1"))
+        assertEquals("myapp://offer/1", c.click("d2"))
+        c.close()
+    }
+
     @Test fun viewedOnceDismissAndClick() = runBlocking {
         val c = signedIn()
         gw.push(message("d1"))

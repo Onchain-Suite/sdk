@@ -2,8 +2,8 @@
 # short-lived token instead of storing long-lived AWS keys as repo secrets.
 #
 # How it works: GitHub mints a signed OIDC token for the running workflow, AWS STS
-# checks it against the trust policy below (must be THIS repo, on the release branch),
-# and hands back 15-minute credentials. Nothing long-lived is stored anywhere.
+# checks it against the trust policy below (must be THIS repo, on main, in the
+# `release` environment), and hands back 15-minute credentials. Nothing long-lived is stored anywhere.
 #
 # After apply: set the `github_actions_role_arn` output as the repo VARIABLE
 # `AWS_ROLE_ARN` (Settings → Secrets and variables → Actions → Variables). No secrets.
@@ -28,11 +28,13 @@ variable "github_allowed_sub" {
   # This org has OIDC SUBJECT-CLAIM CUSTOMIZATION on, so the real `sub` embeds the
   # numeric owner-id + repo-id (verified via a debug workflow):
   #   repo:Onchain-Suite@311798183/sdk@1287532658:ref:refs/heads/main
+  # Once a job names an environment, GitHub puts the environment there INSTEAD of the
+  # ref (`…:environment:release`), so the branch is checked by its own condition below.
   # NOT the default `repo:OWNER/REPO:ref:...` — that's why every earlier match missed.
   # Matched case-insensitively (StringEqualsIgnoreCase) for good measure; restricts to
-  # the main branch. If the org's subject-claim template changes, re-check with the
-  # debug workflow. (repository_id below is the rename-proof pin regardless.)
-  default = "repo:Onchain-Suite@311798183/sdk@1287532658:ref:refs/heads/main"
+  # the `release` environment. If the org's subject-claim template changes, re-check with
+  # the debug workflow. (repository_id below is the rename-proof pin regardless.)
+  default = "repo:Onchain-Suite@311798183/sdk@1287532658:environment:release"
 }
 
 # One OIDC provider per AWS account. If you already have GitHub's provider, delete this
@@ -65,12 +67,19 @@ data "aws_iam_policy_document" "github_trust" {
       values   = ["sts.amazonaws.com"]
     }
 
-    # Branch/repo restriction via sub, matched case-insensitively (see var comment).
+    # Environment/repo restriction via sub, matched case-insensitively (see var comment).
     # Required by AWS for the GitHub provider, and this is where casing bit us.
     condition {
       test     = "StringEqualsIgnoreCase"
       variable = "token.actions.githubusercontent.com:sub"
       values   = [var.github_allowed_sub]
+    }
+
+    # Only from main: the sub above no longer carries the branch.
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:ref"
+      values   = ["refs/heads/main"]
     }
 
     # Extra guard: pin to THIS repo by immutable numeric id (case-free, rename-proof).

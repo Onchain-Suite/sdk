@@ -1,3 +1,4 @@
+import { isSafeLinkUrl } from "./link.js";
 import type { DisplayOptions, Notification } from "./types.js";
 
 /**
@@ -145,7 +146,7 @@ export function createToastRenderer(display?: DisplayOptions): ToastRenderer {
       setTimeout(() => card.remove(), 200);
     };
 
-    if (n.cta && n.cta.label) {
+    if (n.cta && n.cta.label && isSafeLinkUrl(n.cta.url)) {
       const cta = document.createElement("a");
       cta.textContent = n.cta.label;
       cta.href = n.cta.url || "#";

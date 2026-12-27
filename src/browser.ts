@@ -7,7 +7,8 @@
  *
  * ```html
  * <!-- ready-to-use instance, auto-initialised from the tag's data-* -->
- * <script src="https://cdn.jsdelivr.net/npm/@onchainsuite/sdk/dist/inapp.js"
+ * <script src="https://cdn.onchainsuite.com/inapp-<version>.js"
+ *         integrity="sha384-…" crossorigin="anonymous"
  *         data-key="pk_live_yourorg_xxx"></script>
  * <script>
  *   // window.onchainsuite is the instance; call start() once a wallet connects
@@ -56,7 +57,9 @@ function loaderScript(): HTMLScriptElement | null {
   return (
     cur ??
     document.querySelector<HTMLScriptElement>("script[data-onchainsuite]") ??
-    document.querySelector<HTMLScriptElement>('script[src*="inapp.js"]')
+    document.querySelector<HTMLScriptElement>('script[src*="inapp.js"]') ??
+    // The versioned CDN file, inapp-<version>.js.
+    document.querySelector<HTMLScriptElement>('script[src*="/inapp-"][data-key]')
   );
 }
 

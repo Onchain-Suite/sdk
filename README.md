@@ -179,7 +179,9 @@ there's nothing else to load. Point the tag at a publishable `pk_*` key and it
 auto-inits `window.onchainsuite`:
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@onchainsuite/sdk/dist/inapp.js"
+<script src="https://cdn.onchainsuite.com/inapp-0.5.0.js"
+        integrity="sha384-QPumIDzujm0jMtwF+BT8e9XwcHfaVGY2V/+Ka7juSanvdASbWNz3rdn0UX2U5YGo"
+        crossorigin="anonymous"
         data-key="pk_live_yourorg_xxx"></script>
 <script>
   // `window.onchainsuite` is a ready instance — start it once a wallet connects:
@@ -189,6 +191,16 @@ auto-inits `window.onchainsuite`:
 </script>
 ```
 
+- The URL names one version and its contents never change; `integrity` makes the
+  browser refuse the file if they ever did. To upgrade, change the version **and**
+  the hash together: each [GitHub Release](https://github.com/Onchain-Suite/sdk/releases)
+  after 0.5.0 lists the full tag, or compute the hash with
+  `curl -s https://cdn.onchainsuite.com/inapp-<version>.js | openssl dgst -sha384 -binary | openssl base64 -A`
+  and put `sha384-` in front.
+- `https://cdn.onchainsuite.com/inapp.js` always serves the newest stable release.
+  Do not put an `integrity` hash on it: the next release would stop it loading.
+- Loading the tag with `async` or `defer`? Add the `data-onchainsuite` attribute so
+  the SDK can find its own tag.
 - `data-key` is a **publishable** `pk_live_…` / `pk_test_…` key — **never** the
   `sk_*` secret key (that's server-side only).
 - Optional: `data-api="https://api.onchainsuite.com"` to override the endpoint;
@@ -203,9 +215,11 @@ REST API — `sk_*` Bearer — for server-side sends. The SDK is browser-only.)_
 finds `window.io`):
 
 ```html
-<script src="https://cdn.socket.io/4.8.3/socket.io.min.js"></script>
+<script src="https://cdn.socket.io/4.8.3/socket.io.min.js"
+        integrity="sha384-kzavj5fiMwLKzzD1f8S7TeoVIEi7uKHvbTA3ueZkrzYq75pNQUiUi6Dy98Q3fxb0"
+        crossorigin="anonymous"></script>
 <script type="module">
-  import { OnchainSuite } from "https://esm.sh/@onchainsuite/sdk";
+  import { OnchainSuite } from "https://esm.sh/@onchainsuite/sdk@0.5.0";
   const os = new OnchainSuite("pk_live_yourorg_xxx", {
     apiBaseUrl: "https://api.onchainsuite.com",
   });
@@ -334,6 +348,10 @@ await fetch("https://api.onchainsuite.com/api/v1/inapp/push", {
 
 The recipient's dApp (running the SDK from **Usage** above) receives it in real
 time — or on next connect if they're offline.
+
+`ctaUrl` can be a web link, a relative path (`/rewards`) or an app deep link
+(`myapp://rewards`). A `javascript:`, `data:`, `vbscript:`, `file:` or `blob:`
+link is refused: the message still shows, without its button.
 
 ## Transactional email (server)
 

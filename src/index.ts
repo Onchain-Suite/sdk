@@ -4,6 +4,7 @@ import {
   subscribeToPush,
   unsubscribeFromPush,
 } from "./push.js";
+import { isSafeLinkUrl } from "./link.js";
 import { createToastRenderer, type ToastRenderer } from "./renderer.js";
 import { resolveInjectedEvmProvider } from "./eip6963.js";
 import {
@@ -471,6 +472,13 @@ export class OnchainSuite {
     // double-count the analytics.
     if (this.seen.has(n.deliveryId)) return;
     this.seen.add(n.deliveryId);
+
+    // Drop an unsafe button link here, so the built-in toast, custom renderers
+    // and `notification` listeners never see it. The message still shows.
+    if (n.cta && !isSafeLinkUrl(n.cta.url)) {
+      this.log("dropped a button link with an unsupported scheme", n.deliveryId);
+      n = { ...n, cta: undefined };
+    }
 
     this.report(n, "delivered");
     this.emit("notification", n);
