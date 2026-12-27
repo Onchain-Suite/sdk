@@ -171,4 +171,26 @@ describe("hosted MCP server", () => {
     const res = await fetch(`${base}/mcp`, { headers: { authorization: `Bearer ${await sign(CLAIMS)}` } });
     expect(res.status).toBe(405);
   });
+
+  it("refuses a big batch, and too many messages in a minute", async () => {
+    const token = await sign({ ...CLAIMS, sub: "busy" });
+    const batch = (n: number) =>
+      fetch(`${base}/mcp`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(Array.from({ length: n }, (_, id) => ({ jsonrpc: "2.0", id, method: "ping" }))),
+      });
+    expect((await batch(21)).status).toBe(400);
+    // Two windows' worth, so a minute that turns over midway cannot hide the limit.
+    const statuses: number[] = [];
+    for (let i = 0; i < 32; i++) statuses.push((await batch(20)).status);
+    expect(statuses[0]).toBe(200);
+    expect(statuses).toContain(429);
+    const other = await rpc(await sign({ ...CLAIMS, sub: "someone-else" }), "initialize", init);
+    expect(other.status).toBe(200);
+  });
 });

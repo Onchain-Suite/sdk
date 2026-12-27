@@ -141,6 +141,9 @@ export async function verifyWebhook<T = EmailWebhookData>(
   }
 }
 
+/** Each signature costs a pass over the body, and the header is unauthenticated. */
+const MAX_HEADER_PARTS = 10;
+
 /** `t=<digits>,v1=<64 hex>[,v1=…]`. Unknown schemes are ignored. */
 function parseSignatureHeader(header: string): {
   timestamp: number;
@@ -148,7 +151,7 @@ function parseSignatureHeader(header: string): {
 } {
   let timestamp: number | undefined;
   const signatures: ArrayBuffer[] = [];
-  for (const part of header.split(",")) {
+  for (const part of header.split(",", MAX_HEADER_PARTS)) {
     const eq = part.indexOf("=");
     if (eq < 0) continue;
     const k = part.slice(0, eq).trim();
@@ -182,7 +185,9 @@ function toBytes(payload: unknown): Uint8Array {
   if (typeof payload === "string") return new TextEncoder().encode(payload);
   if (payload instanceof Uint8Array) return payload; // Node Buffer included
   if (payload instanceof ArrayBuffer) return new Uint8Array(payload);
-  throw new TypeError(
+  // The sender picks the Content-Type, and so what a body parser leaves here: this
+  // has to be a refusal the caller already handles, not a crash.
+  throw new WebhookVerificationError(
     "verifyWebhook: pass the raw request body (string or Buffer), not parsed JSON. " +
       "In Express use express.raw({ type: 'application/json' }) on the webhook route.",
   );

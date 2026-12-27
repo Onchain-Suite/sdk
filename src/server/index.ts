@@ -12,7 +12,7 @@ import { InApp } from "./inapp.js";
 import { Settings } from "./settings.js";
 import { Templates } from "./templates.js";
 
-export { AgentApi, AGENT_CATALOG } from "./agent-api/index.js";
+export { AgentApi, AGENT_CATALOG, agentCallLevel } from "./agent-api/index.js";
 export type {
   AgentArea,
   AgentLevel,

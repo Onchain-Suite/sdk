@@ -108,4 +108,39 @@ describe("dashboard operations over MCP", () => {
     expect(r.isError).toBe(true);
     expect(r.content[0].text).toContain("AGENT_SCOPE_REQUIRED");
   });
+
+  it("needs the write tool to confirm an intelligence action, and never repeats it", async () => {
+    const m = mockFetch({ status: 503, body: { message: "down" } });
+    const c = await connect(m.fn);
+    const args = { name: "intelligence.meta-run-tool", body: { tool: "apply_play", args: { templateId: "t1", confirm: true } } };
+    const refused = await run(c, "run_read_operation", args);
+    expect(refused.isError).toBe(true);
+    expect(m.calls).toHaveLength(0);
+    await run(c, "run_write_operation", args);
+    expect(m.calls).toHaveLength(1);
+  });
+
+  it("still runs an intelligence read tool as a read", async () => {
+    const m = mockFetch(ok({ rows: [] }));
+    const c = await connect(m.fn);
+    const r = await run(c, "run_read_operation", { name: "intelligence.meta-run-tool", body: { tool: "run_intelligence_sql", args: { query: "select 1" } } });
+    expect(r.isError).not.toBe(true);
+  });
+
+  it("a deeply nested send preview is no bigger than the request", async () => {
+    const c = await connect(mockFetch().fn);
+    let body: unknown = Array(2000).fill(0);
+    for (let i = 0; i < 300; i++) body = [body];
+    const r: any = await run(c, "run_send_operation", { name: "campaigns.launch-campaign", params: { id: "c1" }, body });
+    expect(text(r).confirmation_required).toBe(true);
+    expect(r.content[0].text.length).toBeLessThan(JSON.stringify(body).length + 2000);
+  });
+
+  it.each([".", ".."])("refuses %s as a path parameter", async (id) => {
+    const m = mockFetch();
+    const c = await connect(m.fn);
+    const r = await run(c, "run_read_operation", { name: "campaigns.get-campaign", params: { id } });
+    expect(r.isError).toBe(true);
+    expect(m.calls).toHaveLength(0);
+  });
 });

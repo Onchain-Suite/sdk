@@ -97,6 +97,20 @@ describe("verifyWebhook", () => {
     ).rejects.toThrow(/raw request body/);
   });
 
+  it("treats whatever a body parser leaves as a refusal, not a crash", async () => {
+    for (const payload of [{}, undefined, null, 5]) {
+      await expect(verifyWebhook(payload as never, backendSign(body, T), secret, { now })).rejects.toBeInstanceOf(
+        WebhookVerificationError,
+      );
+    }
+  });
+
+  it("checks only the first few signatures", async () => {
+    const good = backendSign(body, T).split(",")[1];
+    const header = `t=${T},${`v1=${"0".repeat(64)},`.repeat(20)}${good}`;
+    await expect(verifyWebhook(body, header, secret, { now })).rejects.toThrow(/does not match/);
+  });
+
   it("requires a secret", async () => {
     await expect(verifyWebhook(body, backendSign(body, T), "", { now })).rejects.toThrow(/secret/);
   });
