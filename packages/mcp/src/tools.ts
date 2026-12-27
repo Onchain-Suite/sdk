@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { json } from "./confirmations.js";
 import { OnchainSuiteError, type OnchainSuiteServer, type SendEmailParams } from "./sdk.js";
 
 // Factories, not shared instances: a reused zod schema is emitted as a JSON
@@ -269,7 +270,7 @@ export function registerTools(server: McpServer, { client, environment }: ToolCo
 export async function call(fn: () => Promise<unknown>): Promise<CallToolResult> {
   try {
     const data = await fn();
-    return { content: [{ type: "text", text: JSON.stringify(data ?? null, null, 2) }] };
+    return json(data);
   } catch (e) {
     if (e instanceof OnchainSuiteError) {
       const error = {
@@ -281,7 +282,7 @@ export async function call(fn: () => Promise<unknown>): Promise<CallToolResult> 
         retry_after: e.retryAfter ?? null,
         ...(hint(e) ? { hint: hint(e) } : {}),
       };
-      return { isError: true, content: [{ type: "text", text: JSON.stringify({ error }, null, 2) }] };
+      return { ...json({ error }), isError: true };
     }
     const message = e instanceof Error ? e.message : String(e);
     return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: { code: "INVALID_INPUT", message } }) }] };

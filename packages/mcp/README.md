@@ -143,7 +143,6 @@ Addressed by your app's own user ID (stored only as a keyed hash). API-key
 | `set_user_traits` | **WRITE** | Merge traits (`null` removes one). Email, phone, name and address are refused. |
 | `set_user_subscription` | **WRITE** | `subscribed: false` opts the user out of in-app messages. |
 | `send_inapp` | **WRITE, reaches a person** | One message to a `user_id` or `wallet_address`. Two calls: preview + `confirm_token`, then send. |
-| `erase_user` | **WRITE, destructive** | Erase everything held for the user. Two calls, like `send_inapp`. |
 
 ## Dashboard operations (campaigns, automations, audience, forms, intelligence)
 
@@ -156,7 +155,7 @@ tool limit.
 | --- | --- | --- |
 | `find_operations` | read-only | Search by `area`, `level` (`read`/`write`/`send`) and words. |
 | `describe_operation` | read-only | One operation's path, query, body schema and level. |
-| `run_read_operation` | read-only | Run a `read` operation: lists, reports, previews, intelligence queries. |
+| `run_read_operation` | read-only | Run a `read` operation: lists, reports, previews, intelligence queries. An intelligence tool called with `confirm: true` creates a draft, so it needs `run_write_operation`. |
 | `run_write_operation` | **WRITE** | Run a `write` operation: create, update, delete, duplicate, import, tag. Sends nothing. |
 | `run_send_operation` | **WRITE, reaches people** | Run a `send` operation: launch, schedule or resume a campaign, publish an automation, test sends. Two calls: the first returns a preview and a `confirm_token`, the second (same arguments plus the token) runs it. |
 

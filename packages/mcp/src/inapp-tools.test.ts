@@ -75,24 +75,32 @@ describe("in-app tools for web2 users", () => {
     expect(text(r).error.code).toBe("INVALID_INPUT");
   });
 
-  it("erase_user is two-step and a token cannot be reused", async () => {
-    const m = mockFetch({ erased: true });
+  it("a send_inapp token cannot be reused", async () => {
+    const m = mockFetch({ delivered: true });
     const c = await connect(m.fn);
-    const preview = text(await c.callTool({ name: "erase_user", arguments: { user_id: "u1" } }));
+    const message = { user_id: "u1", title: "t", body: "b" };
+    const preview = text(await c.callTool({ name: "send_inapp", arguments: message }));
     expect(m.calls).toHaveLength(0);
-    await c.callTool({ name: "erase_user", arguments: { user_id: "u1", confirm_token: preview.confirm_token } });
-    expect(path(m.calls[0])).toBe("DELETE /inapp/users/u1");
-    const again = await c.callTool({ name: "erase_user", arguments: { user_id: "u1", confirm_token: preview.confirm_token } });
+    await c.callTool({ name: "send_inapp", arguments: { ...message, confirm_token: preview.confirm_token } });
+    expect(m.calls).toHaveLength(1);
+    const again = await c.callTool({ name: "send_inapp", arguments: { ...message, confirm_token: preview.confirm_token } });
     expect(text(again).error.code).toBe("CONFIRMATION_MISMATCH");
+    expect(m.calls).toHaveLength(1);
+  });
+
+  it("offers no tool that erases a person", async () => {
+    const c = await connect(mockFetch().fn);
+    const { tools } = await c.listTools();
+    expect(tools.map((t) => t.name).filter((n) => /erase|decrypt/.test(n))).toEqual([]);
   });
 
   it("labels the in-app writes as writes", async () => {
     const c = await connect(mockFetch().fn);
     const { tools } = await c.listTools();
-    for (const name of ["track_event", "set_user_traits", "set_user_subscription", "send_inapp", "erase_user"]) {
+    for (const name of ["track_event", "set_user_traits", "set_user_subscription", "send_inapp"]) {
       const t = tools.find((x) => x.name === name)!;
       expect(t.annotations?.readOnlyHint).toBe(false);
     }
-    expect(tools.find((x) => x.name === "erase_user")!.annotations?.destructiveHint).toBe(true);
+    expect(tools.find((x) => x.name === "send_inapp")!.annotations?.destructiveHint).toBe(true);
   });
 });

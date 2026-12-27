@@ -44,5 +44,17 @@ export function encodeId(id: string, what = "An email id"): string {
   if (typeof id !== "string" || !id.trim()) {
     throw new TypeError(`${what} is required`);
   }
-  return encodeURIComponent(id);
+  return pathSegment(id, what);
+}
+
+/**
+ * One path segment, encoded. `.` and `..` are refused: encoding leaves them as
+ * they are and URL parsing then removes a segment, so the request would reach a
+ * different route than the one named.
+ */
+export function pathSegment(value: string, what: string): string {
+  if (value === "." || value === "..") {
+    throw new TypeError(`${what} cannot be "${value}"`);
+  }
+  return encodeURIComponent(value);
 }
