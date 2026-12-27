@@ -5,7 +5,7 @@ import type { AgentCatalog } from "./types.js";
 
 export const CATALOG: AgentCatalog = {
  "generatedFrom": {
-  "routes": 314,
+  "routes": 313,
   "swaggerVersion": "1.0"
  },
  "operations": [
@@ -738,23 +738,6 @@ export const CATALOG: AgentCatalog = {
    "handler": "listContacts"
   },
   {
-   "name": "audience.delete-contact",
-   "area": "audience",
-   "level": "write",
-   "method": "DELETE",
-   "path": "/audience/profiles/:id",
-   "summary": "Delete contact",
-   "pathParams": [
-    {
-     "name": "id"
-    }
-   ],
-   "queryParams": [],
-   "bodyRequired": false,
-   "controller": "AudienceController",
-   "handler": "deleteContact"
-  },
-  {
    "name": "audience.get-contact",
    "area": "audience",
    "level": "read",
@@ -1420,7 +1403,7 @@ export const CATALOG: AgentCatalog = {
    "level": "read",
    "method": "GET",
    "path": "/audience/suppressions",
-   "summary": "List suppressed email contacts (auto-populates the \"Suppressed emails\" list)",
+   "summary": "List suppressed and unsubscribed email contacts (same set and total as the overview Suppressed tile)",
    "pathParams": [],
    "queryParams": [
     {
@@ -1477,7 +1460,7 @@ export const CATALOG: AgentCatalog = {
    "level": "send",
    "method": "DELETE",
    "path": "/audience/suppressions/:contactId",
-   "summary": "Un-suppress a contact (remove tag + clear suppression metadata)",
+   "summary": "Un-suppress a contact (remove tag + clear suppression metadata); 400 for an unsubscribed contact",
    "pathParams": [
     {
      "name": "contactId"
@@ -2560,7 +2543,7 @@ export const CATALOG: AgentCatalog = {
    "level": "read",
    "method": "GET",
    "path": "/automations/metrics/time-series",
-   "summary": "Org-wide automation time series: enrolments + email engagement per day",
+   "summary": "Org-wide automation time series: enrolments + email engagement per day, with a company / non-company / unknown split of enrolments and deliveries (byKind)",
    "pathParams": [],
    "queryParams": [
     {
@@ -6826,8 +6809,8 @@ export const CATALOG: AgentCatalog = {
      "maxItems": 5000,
      "description": "Recipients to re-send. OMIT to derive the unsent set from the database (launch recipients with no delivered/bounced/failed event, joined on recipient_hmac) — that is the normal path. Supply a list only to override the telemetry. Each address must belong to a launch send on this campaign; test-send rows and unknown addresses are reported, never mailed. NOTE an empty array means \"these zero people\" and is a no-op, which is deliberately NOT the same as omitting the field.",
      "example": [
-      "kris@yauga.com",
-      "sj2389@hotmail.co.uk"
+      "ada@example.com",
+      "bob@example.com"
      ],
      "type": "array",
      "items": {

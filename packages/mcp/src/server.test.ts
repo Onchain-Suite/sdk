@@ -50,7 +50,7 @@ describe("tool list", () => {
         "publish_template", "send_email", "send_otp", "update_template", "validate_template",
         "find_operations", "describe_operation", "run_read_operation", "run_write_operation", "run_send_operation",
         "find_audience", "draft_campaign", "explain_performance", "recommend_next", "launch_campaign",
-        "track_event", "set_user_traits", "set_user_subscription", "send_inapp", "erase_user",
+        "track_event", "set_user_traits", "set_user_subscription", "send_inapp",
       ].sort(),
     );
   });
@@ -61,7 +61,7 @@ describe("tool list", () => {
     const writes = [
       "send_email", "send_otp", "cancel_email", "create_template", "update_template", "publish_template",
       "run_write_operation", "run_send_operation", "draft_campaign", "launch_campaign",
-      "track_event", "set_user_traits", "set_user_subscription", "send_inapp", "erase_user",
+      "track_event", "set_user_traits", "set_user_subscription", "send_inapp",
     ];
     for (const t of tools) {
       if (writes.includes(t.name)) {

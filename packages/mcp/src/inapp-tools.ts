@@ -8,7 +8,9 @@ import { call } from "./tools.js";
 
 /**
  * In-app for web2 users (no wallet), addressed by the client's own user ID.
- * Secret-key (stdio) server only. Sending and erasing are two-step: the first
+ * Secret-key (stdio) server only. Erasing a person is deliberately not a tool:
+ * it cannot be undone, so it stays with the dashboard, the CLI and the server
+ * SDK. Sending is two-step: the first
  * call returns a preview and a confirm_token, the second (same arguments plus
  * the token) acts.
  */
@@ -128,23 +130,6 @@ export function registerInappTools(
       } as Parameters<OnchainSuiteServer["inapp"]["push"]>[0];
       return twoStep("send_inapp", a, confirm_token, { send: params }, () => client.inapp.push(params));
     },
-  );
-
-  server.registerTool(
-    "erase_user",
-    {
-      title: "WRITE, DESTRUCTIVE: erase a user's data (two steps)",
-      description:
-        "WRITE, DESTRUCTIVE, cannot be undone. Erases everything held for a web2 in-app user: traits, events, journeys, devices " +
-        "and message history (a GDPR / CCPA deletion request). Two steps: call WITHOUT confirm_token for a preview, " +
-        "confirm with the user, then call again with confirm_token.",
-      inputSchema: { user_id: userId(), confirm_token: z.string().optional() },
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-    },
-    async ({ confirm_token, ...a }) =>
-      twoStep("erase_user", a, confirm_token, { erase: { userId: a.user_id } }, () =>
-        client.inapp.eraseUser(a.user_id),
-      ),
   );
 
   async function twoStep(
