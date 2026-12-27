@@ -1,4 +1,5 @@
 import type { HttpClient } from "./http.js";
+import { pathSegment } from "./paging.js";
 
 /**
  * `client.inapp` — in-app messages for web2 users (no wallet), addressed by
@@ -75,7 +76,7 @@ export class InApp {
   setTraits(userId: string, traits: Record<string, InAppTraitValue>): Promise<unknown> {
     return this.http.request({
       method: "PATCH",
-      path: `/inapp/users/${encodeURIComponent(requireUserId(userId, "setTraits"))}/traits`,
+      path: `/inapp/users/${userPath(userId, "setTraits")}/traits`,
       body: { traits },
     });
   }
@@ -88,7 +89,7 @@ export class InApp {
   setSubscription(userId: string, subscribed: boolean): Promise<{ ok: boolean; subscribed: boolean }> {
     return this.http.request({
       method: "PUT",
-      path: `/inapp/users/${encodeURIComponent(requireUserId(userId, "setSubscription"))}/subscription`,
+      path: `/inapp/users/${userPath(userId, "setSubscription")}/subscription`,
       body: { subscribed },
     });
   }
@@ -100,7 +101,7 @@ export class InApp {
   eraseUser(userId: string): Promise<unknown> {
     return this.http.request({
       method: "DELETE",
-      path: `/inapp/users/${encodeURIComponent(requireUserId(userId, "eraseUser"))}`,
+      path: `/inapp/users/${userPath(userId, "eraseUser")}`,
     });
   }
 
@@ -154,6 +155,10 @@ export async function createUserToken(
   );
   const sig = await subtle.sign("HMAC", key, utf8(`${header}.${payload}`));
   return `${header}.${payload}.${b64url(new Uint8Array(sig))}`;
+}
+
+function userPath(userId: string, fn: string): string {
+  return pathSegment(requireUserId(userId, fn), `${fn}(): userId`);
 }
 
 function requireUserId(userId: string, fn: string): string {

@@ -334,6 +334,23 @@ describe("emails.list / listAll", () => {
   });
 });
 
+describe("identifiers and filters that would widen a call", () => {
+  it.each([".", ".."])("refuses %s as an id", async (id) => {
+    const m = mockFetch();
+    await expect((async () => client(m.fn).emails.get(id))()).rejects.toThrow(TypeError);
+    await expect((async () => client(m.fn).inapp.eraseUser(id))()).rejects.toThrow(TypeError);
+    expect(m.calls).toHaveLength(0);
+  });
+
+  it("refuses an empty filter, and reads an empty cursor as the first page", async () => {
+    const m = mockFetch(ok({ data: [], has_more: false, next_cursor: null }));
+    await expect((async () => client(m.fn).emails.list({ wallet: "" }))()).rejects.toThrow(/"wallet" is empty/);
+    expect(m.calls).toHaveLength(0);
+    await client(m.fn).emails.list({ cursor: "" });
+    expect(m.calls[0].url).not.toContain("cursor");
+  });
+});
+
 describe("construction", () => {
   it("reads ONCHAINSUITE_API_KEY when no key is passed", async () => {
     const prev = process.env.ONCHAINSUITE_API_KEY;

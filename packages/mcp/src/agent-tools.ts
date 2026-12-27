@@ -1,8 +1,8 @@
-import { randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import type { AgentCallArgs, AgentOperation, OnchainSuiteServer } from "./sdk.js";
+import { CONFIRM_TTL_MS, json, type PendingSends, rememberPreview, takeConfirmation } from "./confirmations.js";
+import { type AgentCallArgs, agentCallLevel, type AgentOperation, type OnchainSuiteServer } from "./sdk.js";
 import { call } from "./tools.js";
 
 /**
@@ -17,8 +17,6 @@ import { call } from "./tools.js";
  * second, confirmed call carrying the token the first one returned.
  */
 
-const CONFIRM_TTL_MS = 10 * 60_000;
-
 const callArgs = {
   name: z.string().describe("Operation name from find_operations, e.g. campaigns.list-campaigns"),
   params: z.record(z.union([z.string(), z.number()])).optional().describe("Path parameters, e.g. { id: \"cmp_1\" }"),
@@ -26,8 +24,7 @@ const callArgs = {
   body: z.unknown().optional().describe("JSON request body; describe_operation shows its schema"),
 };
 
-/** Send previews awaiting their confirmed second call, by confirm token. */
-export type PendingSends = Map<string, { name: string; args: string; expires: number }>;
+export type { PendingSends };
 
 export interface AgentToolOptions {
   /**
@@ -63,7 +60,7 @@ export function registerAgentTools(
         "intelligence, analytics, templates, settings. Returns operation names to pass to describe_operation and the run_* tools. " +
         "Level says which run tool to use: read → run_read_operation, write → run_write_operation, send → run_send_operation.",
       inputSchema: {
-        search: z.string().optional().describe("Words to match against name, path and summary"),
+        search: z.string().max(200).optional().describe("Words to match against name, path and summary"),
         area: z.enum(["campaigns", "automations", "audience", "forms", "intelligence", "analytics", "templates", "settings"]).optional(),
         level: z.enum(["read", "write", "send"]).optional(),
         limit: z.number().int().min(1).max(100).optional().describe("Default 40"),
@@ -109,6 +106,7 @@ export function registerAgentTools(
       title: "Run a read operation",
       description:
         "READ-ONLY. Runs a dashboard operation whose level is read (lists, reports, previews, intelligence queries). Changes nothing. " +
+        "An intelligence tool called with confirm: true creates a draft, so it goes through run_write_operation. " +
         "Needs the area's read (or write) scope on the key.",
       inputSchema: callArgs,
       annotations: { readOnlyHint: true, openWorldHint: true },
@@ -148,9 +146,7 @@ export function registerAgentTools(
       const op = api.operation(name);
       if (!op) return notFound(name);
       if (op.level !== "send") return wrongLevel(op, "send");
-      const fingerprint = JSON.stringify([name, rest.params ?? null, rest.query ?? null, rest.body ?? null]);
-      const now = Date.now();
-      for (const [k, v] of pending) if (v.expires < now) pending.delete(k);
+      const confirmed = [name, rest.params ?? null, rest.query ?? null, rest.body ?? null];
       if (!confirm_token) {
         let request;
         try {
@@ -158,8 +154,7 @@ export function registerAgentTools(
         } catch (e) {
           return call(() => Promise.reject(e));
         }
-        const token = randomUUID();
-        pending.set(token, { name, args: fingerprint, expires: now + CONFIRM_TTL_MS });
+        const token = rememberPreview(pending, name, confirmed);
         return json({
           confirmation_required: true,
           confirm_token: token,
@@ -169,14 +164,12 @@ export function registerAgentTools(
           next: "Show the user this request. Only after they agree, call run_send_operation again with the same arguments and confirm_token.",
         });
       }
-      const p = pending.get(confirm_token);
-      if (!p || p.name !== name || p.args !== fingerprint) {
+      if (!takeConfirmation(pending, confirm_token, name, confirmed)) {
         return error(
           "CONFIRMATION_MISMATCH",
           "confirm_token is unknown, expired, or was issued for different arguments. Call again without confirm_token for a fresh preview.",
         );
       }
-      pending.delete(confirm_token);
       return call(() => api.call(name, args));
     },
   );
@@ -184,7 +177,8 @@ export function registerAgentTools(
   async function runAt(level: "read" | "write", name: string, args: AgentCallArgs): Promise<CallToolResult> {
     const op = api.operation(name);
     if (!op) return notFound(name);
-    if (op.level !== level) return wrongLevel(op, level);
+    const needed = agentCallLevel(op, args);
+    if (needed !== level) return wrongLevel({ ...op, level: needed }, level);
     return call(() => api.call(name, args));
   }
 }
@@ -205,8 +199,6 @@ function collectRefs(node: unknown, schemas: Record<string, unknown>, into: Set<
     } else collectRefs(v, schemas, into);
   }
 }
-
-const json = (data: unknown): CallToolResult => ({ content: [{ type: "text", text: JSON.stringify(data, null, 2) }] });
 
 const error = (code: string, message: string): CallToolResult => ({
   isError: true,

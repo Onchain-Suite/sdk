@@ -1,9 +1,9 @@
-import { randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { PendingSends } from "./agent-tools.js";
 import type { OnchainSuiteServer } from "./sdk.js";
+import { CONFIRM_TTL_MS, json, rememberPreview, takeConfirmation } from "./confirmations.js";
 import { call } from "./tools.js";
 
 /**
@@ -22,7 +22,6 @@ import { call } from "./tools.js";
  * comparison baseline says how many campaigns it was built from.
  */
 
-const CONFIRM_TTL_MS = 10 * 60_000;
 const BASELINE_DEFAULT = 10;
 
 type Json = Record<string, unknown>;
@@ -271,19 +270,15 @@ export function registerTaskTools(server: McpServer, client: OnchainSuiteServer,
         if (presend.blocked) {
           return error("PRESEND_BLOCKED", `The pre-send check blocks this launch: ${JSON.stringify(presend.blocks)}`);
         }
-        const fingerprint = JSON.stringify(["launch", campaign_id, presend.warning_codes]);
-        const now = Date.now();
-        for (const [k, v] of pending) if (v.expires < now) pending.delete(k);
+        const confirmed = [campaign_id, presend.warning_codes];
 
         if (confirm_token) {
-          const p = pending.get(confirm_token);
-          if (!p || p.name !== "launch_campaign" || p.args !== fingerprint) {
+          if (!takeConfirmation(pending, confirm_token, "launch_campaign", confirmed)) {
             return error(
               "CONFIRMATION_MISMATCH",
               "confirm_token is unknown, expired, for another campaign, or the pre-send warnings changed. Call again without confirm_token for a fresh preview.",
             );
           }
-          pending.delete(confirm_token);
           return call(() =>
             run("campaigns.launch-campaign", {
               params: { id: campaign_id },
@@ -297,8 +292,7 @@ export function registerTaskTools(server: McpServer, client: OnchainSuiteServer,
           run<Json>("campaigns.get-campaign", { params: { id: campaign_id } }),
           run<Json>("campaigns.estimate-audience", { params: { id: campaign_id } }),
         ]);
-        const token = randomUUID();
-        pending.set(token, { name: "launch_campaign", args: fingerprint, expires: now + CONFIRM_TTL_MS });
+        const token = rememberPreview(pending, "launch_campaign", confirmed);
         return json({
           confirmation_required: true,
           confirm_token: token,
@@ -359,8 +353,6 @@ function rows(value: unknown, key?: string): Json[] {
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const str = (v: unknown): string | undefined => (typeof v === "string" && v.length > 0 ? v : undefined);
 const pick = (o: Json, keys: string[]) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]]));
-
-const json = (data: unknown): CallToolResult => ({ content: [{ type: "text", text: JSON.stringify(data, null, 2) }] });
 
 const error = (code: string, message: string): CallToolResult => ({
   isError: true,

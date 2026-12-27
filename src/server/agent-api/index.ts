@@ -1,4 +1,5 @@
 import type { HttpClient, RequestOptions } from "../http.js";
+import { pathSegment } from "../paging.js";
 import { CATALOG } from "./catalog.js";
 import type { AgentCatalog, AgentOperation } from "./types.js";
 
@@ -65,7 +66,7 @@ export class AgentApi {
     const path = op.path.replace(/:([A-Za-z0-9_]+)/g, (_, k: string) => {
       const v = params[k];
       if (v === undefined || v === "") throw new Error(`OnchainSuite: "${op.name}" needs path parameter "${k}"`);
-      return encodeURIComponent(String(v));
+      return pathSegment(String(v), `Path parameter "${k}"`);
     });
     for (const q of op.queryParams) {
       if (q.required && args.query?.[q.name] === undefined) {
@@ -84,8 +85,19 @@ export class AgentApi {
       body: hasBody ? (args.body ?? (method === "POST" ? {} : undefined)) : undefined,
       idempotencyKey: args.idempotencyKey,
       // Reads change nothing, so a POST that only reads is safe to repeat.
-      safeToRepeat: op.level === "read",
+      safeToRepeat: agentCallLevel(op, args) === "read",
       headers: this.client ? { "X-Agent-Client": this.client } : undefined,
     };
   }
+}
+
+/**
+ * The level this call needs, which its arguments can raise. `tools/run` is a read
+ * until an action tool is confirmed; then it creates a draft campaign or
+ * automation, so it is a write: not repeated after a failure, and asked about.
+ */
+export function agentCallLevel(op: AgentOperation, args: AgentCallArgs = {}): AgentOperation["level"] {
+  if (op.name !== "intelligence.meta-run-tool") return op.level;
+  const body = args.body as { args?: { confirm?: unknown } } | null | undefined;
+  return body?.args?.confirm === true ? "write" : op.level;
 }

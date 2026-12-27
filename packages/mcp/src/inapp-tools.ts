@@ -1,9 +1,9 @@
-import { randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { PendingSends } from "./agent-tools.js";
 import type { OnchainSuiteServer } from "./sdk.js";
+import { CONFIRM_TTL_MS, json, rememberPreview, takeConfirmation } from "./confirmations.js";
 import { call } from "./tools.js";
 
 /**
@@ -14,8 +14,6 @@ import { call } from "./tools.js";
  * call returns a preview and a confirm_token, the second (same arguments plus
  * the token) acts.
  */
-
-const CONFIRM_TTL_MS = 10 * 60_000;
 
 // Factories, not shared instances: a reused zod schema is emitted as a JSON
 // Schema `$ref`, which some MCP clients do not resolve.
@@ -139,12 +137,8 @@ export function registerInappTools(
     preview: Record<string, unknown>,
     act: () => Promise<unknown>,
   ): Promise<CallToolResult> {
-    const fingerprint = JSON.stringify([name, args]);
-    const now = Date.now();
-    for (const [k, v] of pending) if (v.expires < now) pending.delete(k);
     if (!confirmToken) {
-      const token = randomUUID();
-      pending.set(token, { name, args: fingerprint, expires: now + CONFIRM_TTL_MS });
+      const token = rememberPreview(pending, name, args);
       return json({
         confirmation_required: true,
         confirm_token: token,
@@ -153,20 +147,14 @@ export function registerInappTools(
         next: `Show the user this. Only after they agree, call ${name} again with the same arguments and confirm_token.`,
       });
     }
-    const p = pending.get(confirmToken);
-    if (!p || p.name !== name || p.args !== fingerprint) {
+    if (!takeConfirmation(pending, confirmToken, name, args)) {
       return fail(
         "CONFIRMATION_MISMATCH",
         "confirm_token is unknown, expired, or was issued for different arguments. Call again without confirm_token for a fresh preview.",
       );
     }
-    pending.delete(confirmToken);
     return call(act);
   }
-}
-
-function json(data: unknown): CallToolResult {
-  return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
 }
 
 function fail(code: string, message: string): CallToolResult {

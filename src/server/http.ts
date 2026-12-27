@@ -186,7 +186,13 @@ function toQuery(q?: Record<string, string | number | undefined>): string {
   if (!q) return "";
   const parts: string[] = [];
   for (const [k, v] of Object.entries(q)) {
-    if (v === undefined || v === "") continue;
+    if (v === undefined) continue;
+    if (v === "") {
+      // An empty cursor means the first page. An empty filter is a missing value in
+      // the caller's code: dropping it would answer for the whole workspace.
+      if (k === "cursor") continue;
+      throw new TypeError(`"${k}" is empty: leave it out to not filter by it`);
+    }
     parts.push(`${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
   }
   return parts.length ? `?${parts.join("&")}` : "";

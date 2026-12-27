@@ -52,6 +52,9 @@ export const DEFAULT_SCOPES = AREAS.flatMap((area) =>
 
 const MAX_CONNECTIONS = 5_000;
 const MAX_BODY_BYTES = 1_000_000;
+/** Messages in one JSON-RPC batch, and per member per minute. */
+const MAX_BATCH = 20;
+const MAX_MESSAGES_PER_MINUTE = 300;
 
 export function createHttpHandler(config: HttpServerConfig) {
   const resource = config.resource.replace(/\/+$/, "");
@@ -96,6 +99,22 @@ export function createHttpHandler(config: HttpServerConfig) {
       }
     }
     return store;
+  };
+
+  // The dashboard API has its own limits; this covers the tools that never call it.
+  // One count per member for the current minute, so it cannot grow past a minute's members.
+  let minute = 0;
+  const used = new Map<string, number>();
+  const overBudget = (member: string, messages: number): number => {
+    const now = Date.now();
+    if (Math.floor(now / 60_000) !== minute) {
+      minute = Math.floor(now / 60_000);
+      used.clear();
+    }
+    const total = (used.get(member) ?? 0) + messages;
+    if (total > MAX_MESSAGES_PER_MINUTE) return Math.ceil(((minute + 1) * 60_000 - now) / 1000);
+    used.set(member, total);
+    return 0;
   };
 
   const challenge = (res: ServerResponse, error?: "invalid_token", description?: string) => {
@@ -152,6 +171,18 @@ export function createHttpHandler(config: HttpServerConfig) {
       body = await readJson(req);
     } catch {
       json(res, 400, { jsonrpc: "2.0", error: { code: -32700, message: "Parse error" }, id: null });
+      return;
+    }
+
+    const messages = Array.isArray(body) ? body.length : 1;
+    if (messages > MAX_BATCH) {
+      json(res, 400, { jsonrpc: "2.0", error: { code: -32600, message: `A batch can hold at most ${MAX_BATCH} messages` }, id: null });
+      return;
+    }
+    const wait = overBudget(String(claims.sub), messages);
+    if (wait > 0) {
+      res.setHeader("Retry-After", String(wait));
+      json(res, 429, { jsonrpc: "2.0", error: { code: -32000, message: `Too many requests; retry in ${wait}s` }, id: null });
       return;
     }
 
