@@ -143,7 +143,6 @@ Addressed by your app's own user ID (stored only as a keyed hash). API-key
 | `set_user_traits` | **WRITE** | Merge traits (`null` removes one). Email, phone, name and address are refused. |
 | `set_user_subscription` | **WRITE** | `subscribed: false` opts the user out of in-app messages. |
 | `send_inapp` | **WRITE, reaches a person** | One message to a `user_id` or `wallet_address`. Two calls: preview + `confirm_token`, then send. |
-| `erase_user` | **WRITE, destructive** | Erase everything held for the user. Two calls, like `send_inapp`. |
 
 ## Dashboard operations (campaigns, automations, audience, forms, intelligence)
 

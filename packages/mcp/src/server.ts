@@ -25,7 +25,7 @@ export function createServer({ apiKey, client: clientOptions }: CreateServerOpti
         "OnchainSuite: transactional email, plus the dashboard API (campaigns, automations, audience, forms, " +
         "intelligence, analytics). For common jobs use the task tools: find_audience, draft_campaign, " +
         "explain_performance, recommend_next, launch_campaign. In-app for users without wallets, by your own user ID: " +
-        "track_event, set_user_traits, set_user_subscription, send_inapp, erase_user. For anything else: find_operations, describe_operation " +
+        "track_event, set_user_traits, set_user_subscription, send_inapp. For anything else: find_operations, describe_operation " +
         "and the run_* tools. " +
         "Tools marked WRITE send mail or change workspace data; " +
         "confirm recipients and content with the user before calling them. " +
