@@ -65,6 +65,10 @@ lifecycleScope.launch {
 
 `identify` returns once the live connection is up. It throws an `OnchainSuiteException` when the token is refused, the app ID is not allowed, or the network fails. If the connection is merely slow, it returns after `connectTimeoutMs` with `status == CONNECTING` and keeps trying.
 
+### Staying signed in
+
+The client renews its session by itself: each token lasts an hour, and one sign-in can be renewed for up to 7 days. After that, or if the session is ended on the server, the user is signed out here and `onSessionEnded` is called. Call `identify` with a fresh `userToken`, or `start`, to sign in again. `reset` ends the session on the server too.
+
 ### Wallets
 
 Pass `signMessage` (WalletConnect, Privy, Dynamic, a Solana wallet, …), then call `start(walletAddress)`:

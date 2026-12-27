@@ -13,9 +13,12 @@ struct APIClient {
     struct SessionGrant {
         let token: String
         let wsUrl: String
+        /// Seconds the token lasts. Only from servers that support renewing.
+        let expiresIn: TimeInterval?
+        let renewalToken: String?
     }
 
-    /// A publishable-key call (`identify`, `challenge`, `verify`).
+    /// A publishable-key call (sign-in and session renewal).
     func publicPost(_ path: String, _ body: [String: Any]) async throws -> [String: Any] {
         try await send(path, method: "POST", body: body, headers: ["x-publishable-key": publishableKey])
     }
@@ -29,7 +32,12 @@ struct APIClient {
         guard let token = data["token"] as? String, !token.isEmpty else {
             throw OnchainSuiteError(status: 0, code: "BAD_RESPONSE", message: "The API returned no session token")
         }
-        return SessionGrant(token: token, wsUrl: (data["wsUrl"] as? String) ?? "")
+        return SessionGrant(
+            token: token,
+            wsUrl: (data["wsUrl"] as? String) ?? "",
+            expiresIn: (data["expiresIn"] as? NSNumber)?.doubleValue,
+            renewalToken: (data["renewalToken"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        )
     }
 
     private func send(

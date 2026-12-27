@@ -229,7 +229,7 @@ describe("OnchainSuite SDK: web2 users (identify / reset)", () => {
 
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("https://api.x/api/v1/inapp/identify");
-    expect(JSON.parse((init as { body: string }).body)).toEqual({ userId: "user_1", userToken: "jwt" });
+    expect(JSON.parse((init as { body: string }).body)).toEqual({ userId: "user_1", userToken: "jwt", renewable: true });
     expect(fake.emitted.find((e) => e.event === "REGISTER")?.args[0]).toEqual({});
     expect(connected).toHaveBeenCalledWith({ userId: "user_1" });
 

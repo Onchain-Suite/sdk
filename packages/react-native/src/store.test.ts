@@ -307,6 +307,23 @@ describe("createInAppStore", () => {
     expect(reports.filter((r) => r.type === "viewed")).toHaveLength(2);
   });
 
+  it("signs the user out when the session can no longer be renewed", async () => {
+    const { client, fire } = makeFakeClient();
+    const store = createInAppStore(client);
+    await store.identify({ userId: "u1", userToken: "jwt" });
+    fire("notification", msg("d1"));
+    fire("session_ended", { userId: "u1" });
+    expect(store.getSnapshot()).toMatchObject({
+      status: "idle",
+      identity: null,
+      messages: [],
+    });
+    expect(store.getSnapshot().error?.message).toMatch(/sign in again/);
+
+    await store.identify({ userId: "u1", userToken: "jwt2" });
+    expect(store.getSnapshot()).toMatchObject({ status: "connected", error: null });
+  });
+
   it("reset calls the client and returns to idle, even if the client throws", async () => {
     const { client, fire } = makeFakeClient();
     const store = createInAppStore(client);
@@ -358,9 +375,9 @@ describe("createInAppStore", () => {
   it("destroy detaches from the client; attach re-attaches once", () => {
     const { client, fire, listenerCount } = makeFakeClient();
     const store = createInAppStore(client);
-    expect(listenerCount()).toBe(4);
+    expect(listenerCount()).toBe(5);
     store.attach();
-    expect(listenerCount()).toBe(4);
+    expect(listenerCount()).toBe(5);
     store.destroy();
     expect(listenerCount()).toBe(0);
     fire("notification", msg("a"));

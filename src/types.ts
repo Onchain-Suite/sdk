@@ -157,4 +157,10 @@ export interface OnchainSuiteOptions {
 }
 
 /** Client event names for `.on(...)`. */
-export type ClientEvent = "notification" | "connected" | "disconnected" | "error";
+export type ClientEvent =
+  | "notification"
+  | "connected"
+  | "disconnected"
+  | "error"
+  /** The sign-in ran out or was ended: call start() or identify() again. */
+  | "session_ended";

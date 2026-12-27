@@ -6,6 +6,7 @@ import {
 } from "./push.js";
 import { isSafeLinkUrl } from "./link.js";
 import { createToastRenderer, type ToastRenderer } from "./renderer.js";
+import { RequestError, Session, type SessionGrant } from "./session.js";
 import { resolveInjectedEvmProvider } from "./eip6963.js";
 import {
   getSolanaProvider,
@@ -42,6 +43,8 @@ interface MinimalSocket {
   connect(): void;
   disconnect(): void;
   connected: boolean;
+  /** False once socket.io has given up on reconnecting by itself. */
+  active?: boolean;
 }
 type IoFactory = (uri: string, opts?: Record<string, unknown>) => MinimalSocket;
 
@@ -77,7 +80,9 @@ export class OnchainSuite {
   private evmProvider?: Eip1193Provider;
   private solanaProvider?: SolanaProvider;
   /** Kept after auth: push registration uses the same session as the socket. */
-  private sessionToken: string | null = null;
+  private session: Session | null = null;
+  /** The server refused the last connect, so socket.io will not try again. */
+  private refused = false;
   /**
    * deliveryIds already shown this session.
    *
@@ -107,12 +112,13 @@ export class OnchainSuite {
    * (Phantom / Solflare / Backpack / Glow). Resolves once connected.
    */
   async start(walletAddress?: string): Promise<void> {
+    if (this.socket) this.stop();
     const wallet = (walletAddress ?? (await this.discoverWallet()))?.trim();
     if (!wallet) throw new Error("No wallet address available");
     this.walletAddress = wallet;
     this.userId = null;
-    const { token, wsUrl } = await this.authenticate(wallet);
-    await this.beginSession(token, wsUrl, { walletAddress: wallet });
+    const grant = await this.authenticate(wallet);
+    await this.beginSession(grant, { walletAddress: wallet });
   }
 
   /**
@@ -132,13 +138,14 @@ export class OnchainSuite {
       );
     }
     if (this.socket) this.stop();
-    const { token, wsUrl } = await this.post<{ token: string; wsUrl: string }>(
-      "/api/v1/inapp/identify",
-      { userId, userToken }
-    );
+    const grant = await this.post<SessionGrant>("/api/v1/inapp/identify", {
+      userId,
+      userToken,
+      renewable: true,
+    });
     this.userId = userId;
     this.walletAddress = null;
-    await this.beginSession(token, wsUrl, { userId });
+    await this.beginSession(grant, { userId });
   }
 
   /**
@@ -158,12 +165,20 @@ export class OnchainSuite {
   }
 
   private async beginSession(
-    token: string,
-    wsUrl: string,
+    grant: SessionGrant,
     subject: { walletAddress: string } | { userId: string }
   ): Promise<void> {
-    this.sessionToken = token;
-    await this.openSocket(wsUrl, token, subject);
+    this.session?.close();
+    const session = new Session(grant, {
+      renew: (renewalToken) =>
+        this.post<SessionGrant>("/api/v1/inapp/session/renew", { renewalToken }),
+      end: (renewalToken) =>
+        this.post("/api/v1/inapp/session/end", { renewalToken }),
+      onRenewed: (token) => this.useRenewedToken(token),
+      onEnded: () => this.endSession(),
+    });
+    this.session = session;
+    await this.openSocket(grant.wsUrl, session, subject);
 
     // Re-register a browser that ALREADY granted permission. This never
     // prompts — and it is not optional: browsers expire push subscriptions
@@ -175,6 +190,27 @@ export class OnchainSuite {
     );
   }
 
+  /** The open socket carries on with the new token; a refused one can come back. */
+  private useRenewedToken(token: string): void {
+    this.log("session renewed");
+    if (!this.socket) return;
+    if (this.socket.connected) this.socket.emit("RENEW", { token });
+    else if (this.refused) {
+      this.refused = false;
+      this.socket.connect();
+    }
+  }
+
+  /** The server will not renew this session: say so, so the app can sign in again. */
+  private endSession(): void {
+    const subject = this.userId
+      ? { userId: this.userId }
+      : { walletAddress: this.walletAddress };
+    this.stop();
+    this.emit("session_ended", subject);
+    this.log("session ended: sign in again");
+  }
+
   /** Stop receiving notifications and clear any built-in toasts. */
   stop(): void {
     try {
@@ -183,7 +219,8 @@ export class OnchainSuite {
       /* ignore */
     }
     this.socket = null;
-    this.sessionToken = null;
+    this.session?.close();
+    this.session = null;
     // Forget the resolved wallets so a reconnect can pick a different one.
     this.evmProvider = undefined;
     this.solanaProvider = undefined;
@@ -191,7 +228,10 @@ export class OnchainSuite {
     this.renderer?.destroy();
   }
 
-  /** Subscribe: "notification" | "connected" | "disconnected" | "error". Returns an unsubscribe fn. */
+  /**
+   * Subscribe: "notification" | "connected" | "disconnected" | "error" |
+   * "session_ended" (call start() or identify() again). Returns an unsubscribe fn.
+   */
   on(event: ClientEvent, cb: (payload: unknown) => void): () => void {
     const set = this.listeners.get(event) ?? new Set();
     set.add(cb);
@@ -231,7 +271,7 @@ export class OnchainSuite {
    *   arrive with the page closed.
    */
   async enablePush(): Promise<PushStatus> {
-    if (!this.sessionToken) {
+    if (!this.session) {
       throw new Error("Call start() or identify() before enablePush()");
     }
     const registered = await this.syncPushSubscription({ prompt: true });
@@ -253,7 +293,7 @@ export class OnchainSuite {
   async disablePush(): Promise<void> {
     const path = this.serviceWorkerPath();
     const endpoint = await unsubscribeFromPush(path);
-    if (!endpoint || !this.sessionToken) return;
+    if (!endpoint || !this.session) return;
 
     // Told to the server explicitly: it cannot otherwise know WHICH of a
     // wallet's browsers just opted out.
@@ -301,7 +341,7 @@ export class OnchainSuite {
     platform: DevicePlatform,
     appId?: string
   ): Promise<void> {
-    if (!this.sessionToken) {
+    if (!this.session) {
       throw new Error("Call start() or identify() before registerDevice()");
     }
     const trimmed = String(token ?? "").trim();
@@ -323,7 +363,7 @@ export class OnchainSuite {
    * browser all registered.
    */
   async unregisterDevice(token: string): Promise<void> {
-    if (!this.sessionToken) return;
+    if (!this.session) return;
     const trimmed = String(token ?? "").trim();
     if (!trimmed) return;
 
@@ -348,7 +388,7 @@ export class OnchainSuite {
   private async syncPushSubscription(opts: {
     prompt: boolean;
   }): Promise<boolean> {
-    if (this.opts.push === false || !this.sessionToken) return false;
+    if (this.opts.push === false || !this.session) return false;
     if (!isPushSupported()) return false;
 
     const config = await this.post<{ enabled: boolean; publicKey: string | null }>(
@@ -379,12 +419,13 @@ export class OnchainSuite {
     body: unknown,
     method: "POST" | "DELETE" = "POST"
   ): Promise<T> {
+    const token = (await this.session?.fresh()) ?? "";
     const res = await fetch(`${this.base}${path}`, {
       method,
       headers: {
         ...this.opts.extraHeaders,
         "content-type": "application/json",
-        authorization: `Bearer ${this.sessionToken ?? ""}`,
+        authorization: `Bearer ${token}`,
       },
       // DELETE carries a body here — it names WHICH subscription to remove.
       body: JSON.stringify(body),
@@ -396,23 +437,22 @@ export class OnchainSuite {
   }
 
 
-  private async authenticate(
-    wallet: string
-  ): Promise<{ token: string; wsUrl: string }> {
+  private async authenticate(wallet: string): Promise<SessionGrant> {
     const challenge = await this.post<{ message: string }>(
       "/api/v1/inapp/challenge",
       { walletAddress: wallet }
     );
     const signature = await this.sign(challenge.message, wallet);
-    return this.post<{ token: string; wsUrl: string }>("/api/v1/inapp/verify", {
+    return this.post<SessionGrant>("/api/v1/inapp/verify", {
       walletAddress: wallet,
       signature,
+      renewable: true,
     });
   }
 
   private async openSocket(
     wsUrl: string,
-    token: string,
+    session: Session,
     subject: { walletAddress: string } | { userId: string }
   ): Promise<void> {
     const io = await this.resolveIo();
@@ -423,7 +463,11 @@ export class OnchainSuite {
 
     const socket = io(origin, {
       path,
-      auth: { token },
+      // Asked for on every connect, so a reconnect uses the newest token.
+      auth: session.renewable
+        ? (send: (data: { token: string }) => void) =>
+            void session.fresh().then((token) => send({ token }))
+        : { token: session.token },
       transports: ["websocket"],
       reconnection: true,
       reconnectionAttempts: Infinity,
@@ -437,6 +481,7 @@ export class OnchainSuite {
       ...(this.opts.extraHeaders ? { extraHeaders: { ...this.opts.extraHeaders } } : {}),
     });
     this.socket = socket;
+    this.refused = false;
 
     socket.on("connect", () => {
       // The session token names the subject; a web2 user sends no wallet.
@@ -447,8 +492,17 @@ export class OnchainSuite {
     socket.on("disconnect", (reason: unknown) => {
       this.emit("disconnected", { reason });
       this.log("disconnected", reason);
+      // socket.io does not reconnect by itself after a server disconnect.
+      if (
+        reason === "io server disconnect" &&
+        this.socket === socket &&
+        session.checkAfterClose()
+      ) {
+        socket.connect();
+      }
     });
     socket.on("connect_error", (err: unknown) => {
+      if (this.socket === socket) this.refused = socket.active === false;
       this.emit("error", err);
       this.log("connect_error", err);
     });
@@ -626,8 +680,9 @@ export class OnchainSuite {
       message?: string;
     };
     if (!res.ok) {
-      throw new Error(
-        data?.error?.message ?? data?.message ?? `Request failed (${res.status})`
+      throw new RequestError(
+        data?.error?.message ?? data?.message ?? `Request failed (${res.status})`,
+        res.status
       );
     }
     return data && typeof data === "object" && "data" in data

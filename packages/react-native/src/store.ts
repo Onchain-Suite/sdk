@@ -188,6 +188,15 @@ export function createInAppStore(
           set({ status: "disconnected" });
         }
       }),
+      client.on("session_ended", () => {
+        // The client has closed the session; only a new sign-in brings it back.
+        ++generation;
+        clearSession();
+        set({
+          ...EMPTY,
+          error: new Error("The session has ended: sign in again"),
+        });
+      }),
       client.on("error", (err) => {
         // socket.io keeps retrying after a connect_error, so this is a status,
         // not the end of the session.

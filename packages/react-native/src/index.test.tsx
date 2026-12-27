@@ -259,7 +259,7 @@ describe("React Native provider and hooks", () => {
         </OnchainSuiteProvider>
       </StrictMode>,
     );
-    expect(listenerCount()).toBe(4);
+    expect(listenerCount()).toBe(5);
     act(() => fire("notification", msg("a")));
     expect(got.inapp?.messages).toHaveLength(1);
 

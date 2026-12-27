@@ -105,12 +105,16 @@ final class SocketIOConnection {
 
     private let url: URL
     private let headers: [String: String]
-    private let auth: [String: Any]
+    /// Sent on every connect, so set it to the newest token.
+    var auth: [String: Any]
+    /// Runs before each reconnect: the token may have run out in the meantime.
+    var beforeReconnect: (() async -> Void)?
     private let makeTransport: TransportFactory
     private let reconnectDelay: (Int) -> TimeInterval
 
     private var transport: WebSocketTransport?
-    private var stopped = false
+    /// The connection ended for good: only `connect()` opens it again.
+    private(set) var stopped = false
     private var attempts = 0
     private var pingWatchdog: Task<Void, Never>?
     private var reconnectTask: Task<Void, Never>?
@@ -303,6 +307,8 @@ final class SocketIOConnection {
         reconnectTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(max(0, delay) * 1_000_000_000))
             guard let self, !Task.isCancelled, !self.stopped else { return }
+            await self.beforeReconnect?()
+            guard !Task.isCancelled, !self.stopped else { return }
             self.open()
         }
     }

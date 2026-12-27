@@ -89,6 +89,8 @@ function useOnchainSuiteLogin(session: { accessToken: string } | null) {
 
 `useOnchainSuite()` also returns `status` (`idle`, `connecting`, `connected`, `disconnected`, `error`), `identity`, `error`, `start`, `reset` and the underlying `client`.
 
+The session renews itself for up to 7 days. After that, or if it is ended on the server, `identity` becomes `null` and `error` says so: call `identify` with a fresh `userToken`, or `start`, to sign in again.
+
 ### Wallets
 
 Pass `signMessage` to the provider (from WalletConnect, Privy, Dynamic, a Solana adapter, and so on), then call `start(walletAddress)`. There is no injected wallet to discover in a native app, so the address is required.

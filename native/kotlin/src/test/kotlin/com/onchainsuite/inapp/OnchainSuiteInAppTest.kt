@@ -3,7 +3,9 @@ package com.onchainsuite.inapp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -21,6 +23,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -46,6 +49,18 @@ class FakeGateway {
     /** Close the session right after accepting it, as for an app ID that is not allowed. */
     @Volatile var rejectAfterConnect = false
     @Volatile var identifyStatus = 201
+    /** Answer sign-ins like a server that can renew: tokens t1, t2, … with r1, r2, … */
+    @Volatile var renewable = false
+    @Volatile var renewStatus = 201
+    private val grants = AtomicInteger()
+
+    private fun grant(): String {
+        if (!renewable) return """{"success":true,"data":{"token":"sess","wsUrl":"/api/v1/inapp/register"}}"""
+        val n = grants.incrementAndGet()
+        return """{"success":true,"data":{"token":"t$n","wsUrl":"/api/v1/inapp/register","expiresIn":3600,"renewalToken":"r$n"}}"""
+    }
+
+    fun calls(path: String) = http.filter { it.requestUrl!!.encodedPath == "/api/v1/inapp$path" }
 
     init {
         server.dispatcher = object : Dispatcher() {
@@ -58,8 +73,12 @@ class FakeGateway {
                 http += request
                 return when (path) {
                     "/api/v1/inapp/identify", "/api/v1/inapp/verify" ->
-                        if (identifyStatus == 201) json(201, """{"success":true,"data":{"token":"sess","wsUrl":"/api/v1/inapp/register"}}""")
+                        if (identifyStatus == 201) json(201, grant())
                         else json(identifyStatus, """{"success":false,"error":{"code":"UNAUTHORIZED","message":"Invalid user token"}}""")
+                    "/api/v1/inapp/session/renew" ->
+                        if (renewStatus == 201) json(201, grant())
+                        else json(renewStatus, """{"success":false,"error":{"code":"X","message":"no"}}""")
+                    "/api/v1/inapp/session/end" -> json(201, """{"success":true,"data":{"ended":true}}""")
                     "/api/v1/inapp/challenge" -> json(201, """{"success":true,"data":{"message":"Sign this\nDomain: com.example.app"}}""")
                     "/api/v1/inapp/push/device", "/api/v1/inapp/push" -> json(200, """{"success":true,"data":{"ok":true}}""")
                     else -> json(404, "{}")
@@ -166,6 +185,7 @@ class OnchainSuiteInAppTest {
         val body = gw.body(call)
         assertEquals("user_1", body.str("userId"))
         assertEquals("jwt", body.str("userToken"))
+        assertEquals("true", body.str("renewable"))
 
         val upgrade = gw.upgrades.single()
         assertEquals("app://com.example.app", upgrade.getHeader("Origin"))
@@ -174,6 +194,102 @@ class OnchainSuiteInAppTest {
         assertEquals("""40{"token":"sess"}""", gw.frames.first())
         val register = gw.frames.first { it.contains("\"REGISTER\"") }
         assertTrue(register.endsWith("""["REGISTER",{}]"""), "a web2 user sends no wallet: $register")
+        c.close()
+    }
+
+    @Test fun renewsADueTokenForThePushCallAndTheOpenConnection() = runBlocking {
+        gw.renewable = true
+        val c = signedIn()
+        clock = clock.plusSeconds(3_000)
+        coroutineScope { repeat(3) { launch { c.registerDevice("device-$it") } } }
+        assertEquals(1, gw.calls("/session/renew").size, "each renewal token works once")
+        assertEquals("r1", gw.body(gw.calls("/session/renew").single()).str("renewalToken"))
+        assertEquals("pk_live_abc", gw.calls("/session/renew").single().getHeader("x-publishable-key"))
+        assertEquals(setOf("Bearer t2"), gw.calls("/push/device").map { it.getHeader("Authorization") }.toSet())
+        eventually("RENEW on the open socket") { gw.frames.any { it == """42["RENEW",{"token":"t2"}]""" } }
+        assertEquals(1, gw.upgrades.size)
+        assertEquals(ConnectionStatus.CONNECTED, c.status.value)
+        c.close()
+    }
+
+    @Test fun comesBackAfterSleepingPastTheTokensEnd() = runBlocking {
+        gw.renewable = true
+        val c = signedIn()
+        clock = clock.plusSeconds(18_000)
+        gw.socket!!.send("41")
+        eventually("reconnect with the new token") { gw.frames.any { it == """40{"token":"t2"}""" } }
+        eventually("connected again") { c.status.value == ConnectionStatus.CONNECTED }
+        assertEquals(1, gw.calls("/session/renew").size)
+        c.close()
+    }
+
+    @Test fun signsOutWhenTheSessionCannotBeRenewed() = runBlocking {
+        gw.renewable = true
+        val c = signedIn()
+        val ended = AtomicInteger()
+        c.onSessionEnded = { ended.incrementAndGet() }
+        gw.renewStatus = 401
+        clock = clock.plusSeconds(18_000)
+        gw.socket!!.send("41")
+        eventually("session ended") { ended.get() == 1 }
+        assertNull(c.identity.value)
+        assertEquals(ConnectionStatus.IDLE, c.status.value)
+        assertEquals("SESSION_ENDED", (c.lastError.value as? OnchainSuiteException)?.code)
+        assertEquals("INVALID_ARGUMENT", assertFailsWith<OnchainSuiteException> { c.registerDevice("d") }.code)
+        c.close()
+    }
+
+    @Test fun doesNotFightAServerThatRefusesANewSession() = runBlocking {
+        gw.renewable = true
+        val c = signedIn()
+        gw.socket!!.send("41")
+        eventually("server disconnect") { c.lastError.value != null }
+        assertTrue(gw.calls("/session/renew").isEmpty())
+        c.close()
+    }
+
+    @Test fun checksInWhenTheServerEndsTheSessionElsewhere() = runBlocking {
+        gw.renewable = true
+        val c = signedIn()
+        gw.renewStatus = 401
+        clock = clock.plusSeconds(600)
+        gw.socket!!.send("41")
+        eventually("signed out") { c.identity.value == null }
+        assertEquals(ConnectionStatus.IDLE, c.status.value)
+        c.close()
+    }
+
+    @Test fun aBusyServerDoesNotSignTheUserOut() = runBlocking {
+        gw.renewable = true
+        val c = signedIn()
+        val ended = AtomicInteger()
+        c.onSessionEnded = { ended.incrementAndGet() }
+        gw.renewStatus = 503
+        clock = clock.plusSeconds(3_000)
+        c.registerDevice("d")
+        assertEquals("Bearer t1", gw.calls("/push/device").single().getHeader("Authorization"))
+        assertEquals(0, ended.get())
+        assertEquals(Identity.User("user_1"), c.identity.value)
+        c.close()
+    }
+
+    @Test fun logoutEndsTheSessionOnTheServer() = runBlocking {
+        gw.renewable = true
+        val c = signedIn()
+        c.reset()
+        eventually("session end call") { gw.calls("/session/end").size == 1 }
+        assertEquals("r1", gw.body(gw.calls("/session/end").single()).str("renewalToken"))
+        c.close()
+    }
+
+    @Test fun aServerThatCannotRenewWorksAsBefore() = runBlocking {
+        val c = signedIn()
+        clock = clock.plusSeconds(86_400)
+        c.registerDevice("d")
+        c.reset()
+        delay(100)
+        assertTrue(gw.calls("/session/renew").isEmpty())
+        assertTrue(gw.calls("/session/end").isEmpty())
         c.close()
     }
 
