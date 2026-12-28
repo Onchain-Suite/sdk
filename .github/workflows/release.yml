@@ -97,6 +97,19 @@ jobs:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
           output-env-credentials: false
+      # Same reason: Trusted Publishing can only update a package that already exists,
+      # so a missing one would fail after the SDK is out. Publish it once by hand first.
+      - name: Check every package exists on npm
+        run: |
+          missing=0
+          for file in package.json packages/*/package.json; do
+            name="$(node -p "const p = require('./$file'); p.private ? '' : p.name")"
+            if [ -n "$name" ] && ! npm view "$name" name > /dev/null; then
+              echo "::error::Could not find $name on npm. Publish it once by hand and set its Trusted Publisher (infra/cdn/README.md), then start a new release."
+              missing=1
+            fi
+          done
+          exit "$missing"
       - name: Configure git identity
         run: |
           git config user.name  "github-actions[bot]"

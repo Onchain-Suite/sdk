@@ -160,9 +160,10 @@ the future-proof path). One-time, on npmjs.com:
    `id-token: write` and bumps npm to a version that supports OIDC; `npm publish` then
    exchanges the GitHub token for a short-lived npm credential and attaches provenance.
 
-> Trusted Publishing requires the package to already exist on npm (it does — `0.3.0` is
-> published). If you ever move to a brand-new package name, do the first publish manually,
-> then add the Trusted Publisher.
+> Trusted Publishing requires the package to already exist on npm. The SDK does;
+> `@onchainsuite/cli` and `@onchainsuite/mcp` each need a first publish by hand, then
+> their own Trusted Publisher with the same values. Until then a release stops at
+> "Check every package exists on npm", before anything is published.
 
 > **Already have GitHub's OIDC provider in this AWS account?** There can only be one.
 > Delete the `aws_iam_openid_connect_provider.github` resource in `oidc.tf` and point the
