@@ -1,8 +1,9 @@
 import type { VisitSource } from "./page.js";
+import type { Web3Fields } from "./web3.js";
 
-export interface SiteEvent {
+export interface SiteEvent extends Web3Fields {
   id: string;
-  kind: "page" | "event" | "wallet" | "vital";
+  kind: "page" | "event" | "wallet" | "disconnect" | "signature" | "transaction" | "vital";
   at: number;
   name?: string;
   path?: string;

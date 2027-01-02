@@ -2,6 +2,15 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB, type Metric } from "web-vitals";
 import { Outbox, type SiteEvent } from "./outbox.js";
 import { pagePath, visitSource } from "./page.js";
 import { randomId, VisitStore, type Visit } from "./visit.js";
+import {
+  SIGNATURE_STATUS,
+  TRANSACTION_STATUS,
+  web3Fields,
+  type SignatureDetails,
+  type TransactionDetails,
+  type WalletDetails,
+  type Web3Fields,
+} from "./web3.js";
 
 const EVENT_NAME = /^[a-z0-9_.:-]{1,64}$/;
 
@@ -22,8 +31,8 @@ export function whyNotTracked(): string | null {
 
 /**
  * Counts visits to the page it runs on: page views (single-page apps too),
- * named events, wallet connects and web vitals. Anonymous, and never sends a
- * query string.
+ * named events, web vitals, and what the page reports about wallets. Anonymous,
+ * and never sends a query string.
  */
 export class SiteTracker {
   private readonly visits = new VisitStore(browserStorage());
@@ -32,6 +41,8 @@ export class SiteTracker {
   private path: string | null = null;
   private visit: Visit;
   private wallet: string | null = null;
+  /** The connected wallet's app and chain, for what is done with it later. */
+  private walletDetails: Web3Fields = {};
   private active = true;
 
   constructor(private readonly options: TrackerOptions) {
@@ -61,11 +72,43 @@ export class SiteTracker {
     this.add({ kind: "event", name: clean, path: this.path ?? undefined });
   }
 
-  walletConnected(address: string): void {
+  /** Called again for the same wallet, it only updates the app or chain. */
+  walletConnected(address: string, details: WalletDetails = {}): void {
     const wallet = address.trim();
-    if (!wallet || wallet === this.wallet) return;
+    if (!wallet) return;
+    const again = wallet === this.wallet;
+    this.walletDetails = { ...(again ? this.walletDetails : {}), ...web3Fields(details) };
+    if (again) return;
     this.wallet = wallet;
-    this.add({ kind: "wallet", wallet, path: this.path ?? undefined });
+    this.add({ kind: "wallet", wallet, ...this.walletDetails, path: this.path ?? undefined });
+  }
+
+  walletDisconnected(): void {
+    if (!this.wallet) return;
+    this.add({ kind: "disconnect", ...this.walletDetails, path: this.path ?? undefined });
+    this.wallet = null;
+    this.walletDetails = {};
+  }
+
+  signature(details: SignatureDetails): void {
+    this.outcome("signature", SIGNATURE_STATUS, details);
+  }
+
+  transaction(details: TransactionDetails): void {
+    this.outcome("transaction", TRANSACTION_STATUS, details);
+  }
+
+  private outcome(
+    kind: "signature" | "transaction",
+    known: readonly string[],
+    details: SignatureDetails | TransactionDetails
+  ): void {
+    const name = String(details?.status ?? "");
+    if (!known.includes(name)) {
+      this.options.log(`${kind} not counted: status must be one of ${known.join(", ")}`);
+      return;
+    }
+    this.add({ kind, name, ...this.walletDetails, ...web3Fields(details), path: this.path ?? undefined });
   }
 
   /** Stops for good and removes the ids kept in this browser. */

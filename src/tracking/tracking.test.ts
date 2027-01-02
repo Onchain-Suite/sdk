@@ -69,6 +69,29 @@ describe("tracking a visit", () => {
     expect(init.body).not.toMatch(/a@b|secret|\?/);
   });
 
+  it("says which wallet app and chain a signature or transaction was on", async () => {
+    begin();
+    client.walletConnected("0xabc", { app: "Rabby", chain: 1 });
+    client.walletConnected("0xabc", { chain: 8453 });
+    client.trackSignature({ status: "rejected" });
+    client.trackTransaction({ status: "confirmed", contract: "0xrouter", method: "m".repeat(500) });
+    client.trackTransaction({ status: "reverted", contract: "0xfriend" });
+    client.trackTransaction({ status: "maybe" as never });
+    client.walletDisconnected();
+    client.walletDisconnected();
+    await wait(5_000);
+    const events = sent().flatMap((b) => b.events).slice(1);
+    expect(events).toMatchObject([
+      { kind: "wallet", wallet: "0xabc", app: "Rabby", chain: "1" },
+      { kind: "signature", name: "rejected", app: "Rabby", chain: "8453" },
+      { kind: "transaction", name: "confirmed", chain: "8453", contract: "0xrouter", method: "m".repeat(100) },
+      { kind: "transaction", name: "reverted" },
+      { kind: "disconnect", app: "Rabby", chain: "8453" },
+    ]);
+    expect(JSON.stringify(events)).not.toContain("0xfriend");
+    expect(JSON.stringify(events.slice(1))).not.toContain("0xabc");
+  });
+
   it("counts a page once per path in a single-page app, and once with two clients", async () => {
     begin();
     new OnchainSuite(KEY, { tracking: true, display: false });

@@ -343,6 +343,22 @@ With the script tag, add `data-track`. Your site must be listed under
 **Integrations** for the key you use; a `pk_test_` key checks everything and
 stores nothing.
 
+Report what happens with the wallet, and the Web3 page fills in. The SDK never
+reads or wraps the wallet: it counts only what you tell it.
+
+```ts
+os.walletConnected(address, { app: connector.name, chain: chainId }); // again when the chain changes
+os.walletDisconnected();
+os.trackSignature({ status: "signed" });          // or "rejected"
+os.trackTransaction({
+  status: "confirmed",                            // or "reverted", "rejected"
+  method: "swapExactTokensForTokens",
+  contract: "0x1f98…",                            // sent only with `method`, so a transfer never names a person
+});
+```
+
+Report each transaction once, when you know how it ended.
+
 If you need your visitor's agreement first, leave `tracking` out and call
 `os.startTracking()` once they agree. `os.stopTracking()` stops and removes the
 ids from their browser.
@@ -893,6 +909,8 @@ In-App**.
 - `on(event, cb) → unsubscribe` — `"notification" | "connected" | "disconnected" | "error" | "session_ended"`.
 - `startTracking()` / `stopTracking()` — start or stop counting visits (see **Website visits**).
 - `track(event)` — record a named event in this visit.
+- `walletConnected(address, { app, chain }?)` / `walletDisconnected()` — record a wallet connect or disconnect.
+- `trackSignature({ status })` / `trackTransaction({ status, chain?, app?, contract?, method? })` — record how a signature or transaction ended.
 - `walletConnected(address)` — record a wallet connect. `start()` does it for you.
 - `report(notification, type)` — `"delivered" | "viewed" | "dismissed" | "clicked"`.
 

@@ -8,8 +8,13 @@ import { isSafeLinkUrl } from "./link.js";
 import { createToastRenderer, type ToastRenderer } from "./renderer.js";
 import { startSiteTracking, stopSiteTracking } from "./tracking/index.js";
 import type { SiteTracker } from "./tracking/tracker.js";
+import type {
+  SignatureDetails,
+  TransactionDetails,
+  WalletDetails,
+} from "./tracking/web3.js";
 import { RequestError, Session, type SessionGrant } from "./session.js";
-import { resolveInjectedEvmProvider } from "./eip6963.js";
+import { resolveInjectedEvmProvider, walletName } from "./eip6963.js";
 import {
   getSolanaProvider,
   connectSolana,
@@ -26,6 +31,11 @@ import type {
   DevicePlatform,
 } from "./types.js";
 
+export type {
+  SignatureDetails,
+  TransactionDetails,
+  WalletDetails,
+} from "./tracking/web3.js";
 export type {
   Notification,
   EventType,
@@ -137,9 +147,29 @@ export class OnchainSuite {
   /**
    * Record that a wallet connected. `start()` does this for you; call it
    * yourself when your page connects wallets without signing in to OnchainSuite.
+   * Say which app and chain it was, and call it again when the chain changes.
    */
-  walletConnected(address: string): void {
-    this.tracker?.walletConnected(String(address ?? ""));
+  walletConnected(address: string, details?: WalletDetails): void {
+    this.tracker?.walletConnected(String(address ?? ""), details);
+  }
+
+  /** Record that the visitor disconnected their wallet. */
+  walletDisconnected(): void {
+    this.tracker?.walletDisconnected();
+  }
+
+  /** Record that a signature was given, or refused in the wallet. */
+  trackSignature(details: SignatureDetails): void {
+    this.tracker?.signature(details);
+  }
+
+  /**
+   * Record how a transaction ended, once you know:
+   * `trackTransaction({ status: "confirmed", chain: 8453, method: "deposit" })`.
+   * The SDK never watches the wallet itself.
+   */
+  trackTransaction(details: TransactionDetails): void {
+    this.tracker?.transaction(details);
   }
 
   /**
@@ -155,7 +185,7 @@ export class OnchainSuite {
     this.walletAddress = wallet;
     this.userId = null;
     const grant = await this.authenticate(wallet);
-    this.walletConnected(wallet);
+    this.walletConnected(wallet, { app: walletName(this.evmProvider) });
     await this.beginSession(grant, { walletAddress: wallet });
   }
 
