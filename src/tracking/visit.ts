@@ -1,4 +1,4 @@
-import { isCampaign, type VisitSource } from "./page.js";
+import { isNewCampaign, type VisitSource } from "./page.js";
 
 /** A visit ends after this long without activity. */
 export const VISIT_TIMEOUT_MS = 30 * 60_000;
@@ -45,7 +45,7 @@ export class VisitStore {
   /** The visit a page load belongs to: the open one, or a new one. */
   arrive(source: VisitSource): Visit {
     const open = this.open();
-    return open && !isCampaign(source) ? this.save(open) : this.begin(source);
+    return open && !isNewCampaign(source, open.source) ? this.save(open) : this.begin(source);
   }
 
   /** The visit something happening now belongs to. */

@@ -259,6 +259,21 @@ describe("helpers", () => {
     expect(other.touch().id).toMatch(/^[\w-]{22}$/);
   });
 
+  it("keeps one visit when a tagged page is loaded again", () => {
+    const visits = new VisitStore(localStorage);
+    const click = { clickId: "abcdefghij0123456789", utmSource: "onchainsuite" };
+    const first = visits.arrive(click);
+    expect(visits.arrive({ ...click, referrerHost: "mail.test" }).id).toBe(first.id);
+    expect(visits.arrive({ ...click, clickId: "another_click_0123456" }).id).not.toBe(first.id);
+  });
+
+  it("reads our click id from the address, and nothing that is not one", () => {
+    const at = (search: string) => visitSource({ search, host: "app.test" }, "");
+    expect(at("?os_click=abcdefghij0123456789")).toEqual({ clickId: "abcdefghij0123456789" });
+    for (const bad of ["short", "a@b.co", "<script>alert(1)</script>", "x".repeat(41)])
+      expect(at(`?os_click=${encodeURIComponent(bad)}`)).toEqual({});
+  });
+
   it("starts a new visit for a new campaign, not for a plain page load", () => {
     const store = new VisitStore(localStorage);
     const first = store.arrive({});

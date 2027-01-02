@@ -10,6 +10,8 @@ export interface VisitSource {
   utmContent?: string;
   /** Whose ad click id was on the landing URL. The id itself is not sent. */
   adNetwork?: string;
+  /** The one-time id our redirect put on a message's link. Names nobody. */
+  clickId?: string;
 }
 
 const UTM = {
@@ -27,6 +29,10 @@ const AD_CLICK_IDS: Record<string, string> = {
   li_fat_id: "linkedin",
   ttclid: "tiktok",
 };
+
+/** Added to a link by OnchainSuite when someone clicks it in a message. */
+const CLICK_PARAM = "os_click";
+const CLICK_ID = /^[A-Za-z0-9_-]{16,40}$/;
 
 const MAX_TAG = 300;
 const MAX_PATH = 500;
@@ -52,14 +58,22 @@ export function visitSource(
   for (const [name, network] of Object.entries(AD_CLICK_IDS)) {
     if (!source.adNetwork && params.get(name)) source.adNetwork = network;
   }
+  const click = params.get(CLICK_PARAM);
+  if (click && CLICK_ID.test(click)) source.clickId = click;
   const host = hostOf(referrer);
   if (host && host !== location.host) source.referrerHost = host;
   return source;
 }
 
-/** A visitor who arrives again through a campaign starts a new visit. */
-export const isCampaign = (source: VisitSource): boolean =>
-  Object.keys(source).some((field) => field !== "referrerHost");
+const campaignOf = ({ referrerHost: _, ...campaign }: VisitSource): string =>
+  JSON.stringify(Object.entries(campaign).sort());
+
+/**
+ * Whether someone came back through another campaign, which starts a new visit.
+ * Loading the same tagged address again (a reload, the back button) does not.
+ */
+export const isNewCampaign = (source: VisitSource, open: VisitSource): boolean =>
+  campaignOf(source) !== campaignOf({}) && campaignOf(source) !== campaignOf(open);
 
 function hostOf(url: string): string | null {
   try {

@@ -368,6 +368,9 @@ ids from their browser.
   30 minutes without activity, or when the person returns through a new campaign.
 - **Where they came from:** the referring site, UTM tags, and which ad network
   sent them. Not the ad click id.
+- **Which message they clicked:** OnchainSuite adds a one-time `os_click` id to
+  links in your messages that lead to a website you registered. Keep it if your
+  site redirects. Several page loads of one click stay one visit.
 - **Never sent:** query strings, page titles or form contents. Don't put a
   person's details in an event name.
 - **Kept in the browser:** two random ids in `localStorage`
