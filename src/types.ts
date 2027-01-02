@@ -133,6 +133,13 @@ export interface OnchainSuiteOptions {
   extraHeaders?: Record<string, string>;
   /** Provide socket.io-client's `io` explicitly (else auto-detected). */
   ioClient?: unknown;
+  /**
+   * Count visits to this site in your OnchainSuite Analytics: page views,
+   * events from `track()`, wallet connects and page speed. Anonymous. Off by
+   * default: turn it on here, or call `startTracking()` once your visitor has
+   * agreed.
+   */
+  tracking?: boolean;
   /** Enable verbose console logging. Default false. */
   debug?: boolean;
 

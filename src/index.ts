@@ -6,6 +6,8 @@ import {
 } from "./push.js";
 import { isSafeLinkUrl } from "./link.js";
 import { createToastRenderer, type ToastRenderer } from "./renderer.js";
+import { startSiteTracking, stopSiteTracking } from "./tracking/index.js";
+import type { SiteTracker } from "./tracking/tracker.js";
 import { RequestError, Session, type SessionGrant } from "./session.js";
 import { resolveInjectedEvmProvider } from "./eip6963.js";
 import {
@@ -72,6 +74,7 @@ export class OnchainSuite {
     Set<(payload: unknown) => void>
   >();
 
+  private tracker: SiteTracker | null = null;
   private socket: MinimalSocket | null = null;
   private walletAddress: string | null = null;
   /** The web2 user signed in with identify(); null for a wallet session. */
@@ -103,6 +106,40 @@ export class OnchainSuite {
       options.display === false
         ? null
         : createToastRenderer(options.display ?? undefined);
+    if (options.tracking) this.startTracking();
+  }
+
+  /**
+   * Start counting visits to this site (see the `tracking` option). Call it
+   * once your visitor has agreed. Does nothing outside a web page, or in a
+   * browser that sends Global Privacy Control.
+   */
+  startTracking(): void {
+    this.tracker = startSiteTracking({
+      publishableKey: this.publishableKey,
+      apiBaseUrl: this.base,
+      log: (...args) => this.log(...args),
+    });
+  }
+
+  /** Stop counting visits and remove the random ids kept in this browser. */
+  stopTracking(): void {
+    stopSiteTracking(this.publishableKey);
+    this.tracker = null;
+  }
+
+  /** Record a named event in this visit, e.g. `track("quote_viewed")`. */
+  track(event: string): void {
+    if (this.tracker) this.tracker.event(event);
+    else this.log("track() ignored: tracking is off");
+  }
+
+  /**
+   * Record that a wallet connected. `start()` does this for you; call it
+   * yourself when your page connects wallets without signing in to OnchainSuite.
+   */
+  walletConnected(address: string): void {
+    this.tracker?.walletConnected(String(address ?? ""));
   }
 
   /**
@@ -118,6 +155,7 @@ export class OnchainSuite {
     this.walletAddress = wallet;
     this.userId = null;
     const grant = await this.authenticate(wallet);
+    this.walletConnected(wallet);
     await this.beginSession(grant, { walletAddress: wallet });
   }
 

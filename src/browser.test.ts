@@ -17,6 +17,11 @@ describe("browser IIFE entry", () => {
     await import("./browser"); // runs the entry's side effects once
   });
 
+  it("does not track visits unless the tag has data-track", () => {
+    expect((globalThis as any).onchainsuite.tracker).toBeNull();
+    expect(localStorage.length).toBe(0);
+  });
+
   it("exposes the class + factory on the global", () => {
     const g = globalThis as any;
     expect(typeof g.OnchainSuite).toBe("function");
