@@ -75,6 +75,7 @@ try {
     const client = new OnchainSuite(key, {
       apiBaseUrl: el?.dataset.api?.trim() || DEFAULT_API,
       ioClient: io,
+      tracking: !!el && "track" in el.dataset,
     });
     g.onchainsuite = client;
     if (el && "autostart" in el.dataset) {

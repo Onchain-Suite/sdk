@@ -35,6 +35,11 @@ export interface WindowLike {
   Event?: typeof Event;
 }
 
+/** Each announced wallet's own name, kept so a connect can say which app it was. */
+const names = new WeakMap<object, string>();
+export const walletName = (provider: Eip1193Provider | undefined): string | undefined =>
+  provider && names.get(provider);
+
 function getWindow(win?: WindowLike): WindowLike | undefined {
   if (win) return win;
   return typeof window !== "undefined"
@@ -64,6 +69,7 @@ export function discoverEip6963Providers(
       if (detail?.info?.uuid && detail.provider) {
         // Keyed by uuid so a wallet announcing twice counts once.
         found.set(detail.info.uuid, detail);
+        names.set(detail.provider, detail.info.name);
       }
     };
     w.addEventListener!("eip6963:announceProvider", onAnnounce);

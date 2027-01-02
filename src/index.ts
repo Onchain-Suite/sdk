@@ -6,8 +6,15 @@ import {
 } from "./push.js";
 import { isSafeLinkUrl } from "./link.js";
 import { createToastRenderer, type ToastRenderer } from "./renderer.js";
+import { startSiteTracking, stopSiteTracking } from "./tracking/index.js";
+import type { SiteTracker } from "./tracking/tracker.js";
+import type {
+  SignatureDetails,
+  TransactionDetails,
+  WalletDetails,
+} from "./tracking/web3.js";
 import { RequestError, Session, type SessionGrant } from "./session.js";
-import { resolveInjectedEvmProvider } from "./eip6963.js";
+import { resolveInjectedEvmProvider, walletName } from "./eip6963.js";
 import {
   getSolanaProvider,
   connectSolana,
@@ -24,6 +31,11 @@ import type {
   DevicePlatform,
 } from "./types.js";
 
+export type {
+  SignatureDetails,
+  TransactionDetails,
+  WalletDetails,
+} from "./tracking/web3.js";
 export type {
   Notification,
   EventType,
@@ -72,6 +84,7 @@ export class OnchainSuite {
     Set<(payload: unknown) => void>
   >();
 
+  private tracker: SiteTracker | null = null;
   private socket: MinimalSocket | null = null;
   private walletAddress: string | null = null;
   /** The web2 user signed in with identify(); null for a wallet session. */
@@ -103,6 +116,60 @@ export class OnchainSuite {
       options.display === false
         ? null
         : createToastRenderer(options.display ?? undefined);
+    if (options.tracking) this.startTracking();
+  }
+
+  /**
+   * Start counting visits to this site (see the `tracking` option). Call it
+   * once your visitor has agreed. Does nothing outside a web page, or in a
+   * browser that sends Global Privacy Control.
+   */
+  startTracking(): void {
+    this.tracker = startSiteTracking({
+      publishableKey: this.publishableKey,
+      apiBaseUrl: this.base,
+      log: (...args) => this.log(...args),
+    });
+  }
+
+  /** Stop counting visits and remove the random ids kept in this browser. */
+  stopTracking(): void {
+    stopSiteTracking(this.publishableKey);
+    this.tracker = null;
+  }
+
+  /** Record a named event in this visit, e.g. `track("quote_viewed")`. */
+  track(event: string): void {
+    if (this.tracker) this.tracker.event(event);
+    else this.log("track() ignored: tracking is off");
+  }
+
+  /**
+   * Record that a wallet connected. `start()` does this for you; call it
+   * yourself when your page connects wallets without signing in to OnchainSuite.
+   * Say which app and chain it was, and call it again when the chain changes.
+   */
+  walletConnected(address: string, details?: WalletDetails): void {
+    this.tracker?.walletConnected(String(address ?? ""), details);
+  }
+
+  /** Record that the visitor disconnected their wallet. */
+  walletDisconnected(): void {
+    this.tracker?.walletDisconnected();
+  }
+
+  /** Record that a signature was given, or refused in the wallet. */
+  trackSignature(details: SignatureDetails): void {
+    this.tracker?.signature(details);
+  }
+
+  /**
+   * Record how a transaction ended, once you know:
+   * `trackTransaction({ status: "confirmed", chain: 8453, method: "deposit" })`.
+   * The SDK never watches the wallet itself.
+   */
+  trackTransaction(details: TransactionDetails): void {
+    this.tracker?.transaction(details);
   }
 
   /**
@@ -118,6 +185,7 @@ export class OnchainSuite {
     this.walletAddress = wallet;
     this.userId = null;
     const grant = await this.authenticate(wallet);
+    this.walletConnected(wallet, { app: walletName(this.evmProvider) });
     await this.beginSession(grant, { walletAddress: wallet });
   }
 

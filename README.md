@@ -203,7 +203,8 @@ auto-inits `window.onchainsuite`:
   the SDK can find its own tag.
 - `data-key` is a **publishable** `pk_live_…` / `pk_test_…` key — **never** the
   `sk_*` secret key (that's server-side only).
-- Optional: `data-api="https://api.onchainsuite.com"` to override the endpoint;
+- Optional: `data-track` to count visits (see **Website visits**);
+  `data-api="https://api.onchainsuite.com"` to override the endpoint;
   `data-autostart` to begin the wallet handshake on load.
 - The same file also exposes the class, so you can construct it yourself instead:
   `const os = new OnchainSuite("pk_live_…")`.
@@ -322,6 +323,59 @@ writes nothing.
 
 The same server calls (tokens, events, traits, push, webhook verification) ship
 for Python, Go, PHP, Ruby, Rust and Kotlin/Java in [`sdks/`](sdks/README.md).
+
+## Website visits
+
+See who visits your site, where they come from and what they do, in Analytics.
+Off until you turn it on:
+
+```ts
+const os = new OnchainSuite("pk_live_...", {
+  apiBaseUrl: "https://api.onchainsuite.com",
+  tracking: true,
+});
+
+os.track("quote_viewed");        // a named event
+os.walletConnected(address);     // only if you don't call start()
+```
+
+With the script tag, add `data-track`. Your site must be listed under
+**Integrations** for the key you use; a `pk_test_` key checks everything and
+stores nothing.
+
+Report what happens with the wallet, and the Web3 page fills in. The SDK never
+reads or wraps the wallet: it counts only what you tell it.
+
+```ts
+os.walletConnected(address, { app: connector.name, chain: chainId }); // again when the chain changes
+os.walletDisconnected();
+os.trackSignature({ status: "signed" });          // or "rejected"
+os.trackTransaction({
+  status: "confirmed",                            // or "reverted", "rejected"
+  method: "swapExactTokensForTokens",
+  contract: "0x1f98…",                            // sent only with `method`, so a transfer never names a person
+});
+```
+
+Report each transaction once, when you know how it ended.
+
+If you need your visitor's agreement first, leave `tracking` out and call
+`os.startTracking()` once they agree. `os.stopTracking()` stops and removes the
+ids from their browser.
+
+- **Counted:** page views (single-page apps too, and `/#/routes`), your events,
+  wallet connects, and page speed (LCP, INP, CLS, FCP, TTFB). A visit ends after
+  30 minutes without activity, or when the person returns through a new campaign.
+- **Where they came from:** the referring site, UTM tags, and which ad network
+  sent them. Not the ad click id.
+- **Which message they clicked:** OnchainSuite adds a one-time `os_click` id to
+  links in your messages that lead to a website you registered. Keep it if your
+  site redirects. Several page loads of one click stay one visit.
+- **Never sent:** query strings, page titles or form contents. Don't put a
+  person's details in an event name.
+- **Kept in the browser:** two random ids in `localStorage`
+  (`onchainsuite.visitor`, `onchainsuite.visit`).
+- Browsers that send Global Privacy Control are not tracked.
 
 ## Send a notification (from your backend)
 
@@ -842,6 +896,7 @@ In-App**.
 | `display`        | `DisplayOptions \| false`          | enabled           | `false` = headless. See table below.                |
 | `onNotification` | `(n, actions) => boolean \| void`  | —                 | Custom handler; return `false` to skip built-in UI. |
 | `ioClient`       | `io` factory                       | auto              | Provide socket.io-client's `io` explicitly.         |
+| `tracking`       | `boolean`                          | `false`           | Count visits to this site. See **Website visits**.  |
 | `debug`          | `boolean`                          | `false`           | Verbose logging.                                    |
 
 `DisplayOptions`: `position`, `accent`, `background`, `foreground`,
@@ -855,6 +910,11 @@ In-App**.
 - `reset() → Promise<void>` — log out: turn off OS notifications for this browser, disconnect, forget the user.
 - `stop()` — disconnect + clear toasts.
 - `on(event, cb) → unsubscribe` — `"notification" | "connected" | "disconnected" | "error" | "session_ended"`.
+- `startTracking()` / `stopTracking()` — start or stop counting visits (see **Website visits**).
+- `track(event)` — record a named event in this visit.
+- `walletConnected(address, { app, chain }?)` / `walletDisconnected()` — record a wallet connect or disconnect.
+- `trackSignature({ status })` / `trackTransaction({ status, chain?, app?, contract?, method? })` — record how a signature or transaction ended.
+- `walletConnected(address)` — record a wallet connect. `start()` does it for you.
 - `report(notification, type)` — `"delivered" | "viewed" | "dismissed" | "clicked"`.
 
 #### How long a sign-in lasts
